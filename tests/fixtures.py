@@ -3,7 +3,7 @@ from pytest import fixture
 
 from tempfile import NamedTemporaryFile
 
-from models import get_db
+import models
 
 @fixture(name="app_ctx", scope='session')
 def get_app_and_fresh_db():
@@ -12,7 +12,17 @@ def get_app_and_fresh_db():
             NamedTemporaryFile() as temp_app_log, \
             NamedTemporaryFile() as temp_db:
         # recreate database in a one-per-session file
-        get_db(url=temp_db.name, reset=True)
+        models.get_db(url=temp_db.name, reset=True)
+
+        # ensure that the Matchers query can run
+        # bc dataset creates tables at runtime
+        for modeltype in [
+                models.Vessel,
+                models.Matcher,
+                models.Update, 
+                models.VesselProgress,
+                models.Mission]:
+            modeltype.create_table()
         
         # point to new, temporary files
         app.config['db_file'] = temp_db.name

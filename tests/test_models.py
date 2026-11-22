@@ -93,7 +93,7 @@ def test_Mission_as_json_dict(app_ctx):
         'steps': [],
     } == actual
 
-def _update(vessel_name, soi_name, **kwargs):
+def _update_vals(vessel_name, soi_name, **kwargs):
     epoch = datetime.fromisoformat('2026-11-19T07:31:22.406822-08:00')
     if 'in_game_time' in kwargs:
         diff = kwargs['in_game_time']
@@ -109,7 +109,10 @@ def _update(vessel_name, soi_name, **kwargs):
         kwargs['in_game_time'] = diff.total_seconds()
     kwargs['vessel_name'] = vessel_name
     kwargs['soi_name'] = soi_name
-    return models.Update(kwargs)
+    return kwargs
+
+def _update(vessel_name, soi_name, **kwargs):
+    return models.Update(_update_vals(vessel_name, soi_name, **kwargs))
 
 def test_VesselMachine():
     vm = models.VesselMachine()
@@ -206,7 +209,7 @@ def test_Update_saveload(app_ctx, irl_time, igt_input, igt_expected):
     assert igt_expected == update.in_game_time
 
 
-def test_Update_latest(app_ctx):
+def test_Update_get_latest(app_ctx):
     '''
     only most recent update is saved
     '''
@@ -245,3 +248,32 @@ def test_Vessel_saveload(app_ctx):
     assert v.mission_uuid == mid
     # abstraction leak: the state machine doesn't update the Vessel, only VesselProgress
     assert v.igt_last_update == 100
+
+def test_Update_put_latest(app_ctx):
+    '''
+    cover Update.put_latest, which has 3 main side effects:
+
+    1. write Update, which is always replaced
+    2. write Vessel, if the vessel is new
+    3. write VesselProgress if the state machine advances
+
+    There's also some small associations to verify: 
+    - Vessel links to Mission when Update is matched by a Matcher
+    - Matcher must be connected to a valid, unarchived Mission
+    - Vessel's 'igt_last_update' gets bumped with Update's time
+    '''
+    for modeltype in [
+            models.Vessel,
+            models.Matcher,
+            models.Update, 
+            models.VesselProgress,
+            models.Mission]:
+        modeltype.delete_all()
+
+    vid1 = str(uuid4())
+    models.Update.put_latest(_update_vals('v1', 'Kerbin', in_game_time=timedelta(seconds=5), vessel_id=vid1))
+
+    assert 1 == models.Vessel.count(uuid=vid1)
+    v1 = models.Vessel.find_one(uuid=vid1)
+    assert not v1.mission_uuid
+    assert 5.0 == v1.igt_last_update

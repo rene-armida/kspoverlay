@@ -1,12 +1,15 @@
 from fixtures import *
 
 from models import KTimestamp, Mission, Matcher, Update, get_db
-from kspoverlay import app
+from kspoverlay import app, format_log
 
+from contextlib import contextmanager 
 from datetime import datetime
+from io import StringIO
 import re
 from tempfile import NamedTemporaryFile
 
+from loguru import logger
 from pytest import mark
 
 def test_mission_list(app_ctx):
@@ -170,3 +173,33 @@ def test_post_update(app_ctx):
 		}
 	)
 	assert 200 == resp.status_code
+
+@contextmanager
+def handler(*args):
+	handler_id = logger.add(*args, format=format_log)
+	yield
+	logger.remove(handler_id)
+
+def test_log_formatter():
+	logfile = StringIO()
+	with handler(logfile):
+		logger.info('hello')
+		logger.warning('goodbye', vessel_id='abc', mission_uuid='def')
+		lines = [ln for ln in logfile.getvalue().split('\n') if ln]
+		assert lines # should not be empty
+
+		# first line, no extra context
+		parts = lines[0].split('|')
+		assert 'INFO' in parts[1]
+		assert 'test_kspoverlay:test_log_formatter:' in parts[2]
+		assert 'hello' in parts[2]
+
+		# second line, has context
+		parts = lines[1].split('|')
+		assert 'WARNING' in parts[1]
+		assert 'test_kspoverlay:test_log_formatter:' in parts[2]
+		assert 'goodbye' in parts[2]
+		assert 'vessel_id' in parts[3]
+		assert 'abc' in parts[3]
+		assert 'mission_uuid' in parts[3]
+		assert 'def' in parts[3]

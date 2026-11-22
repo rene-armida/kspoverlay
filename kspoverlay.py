@@ -73,10 +73,9 @@ def format_log(record):
     '''
     fmt = "{time} | {level} | {module}:{function}:{line} - {message}"
     extra = record.get('extra', {})
-    if extra.get('vessel_id'):
-        fmt += ' - vsl {vessel_id}' 
-    if extra.get('mission_uuid'):
-        fmt += ' - msn {mission_uuid}'
+    if extra:
+        fmt += ' | {extra}'
+
     fmt += "\n{exception}"
     return fmt
 

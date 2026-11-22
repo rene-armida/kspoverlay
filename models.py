@@ -196,9 +196,28 @@ class Model:
         return retval[:-1] + ' (' + short_uuid(self.uuid) + ')>'
 
     @classmethod
+    def create_table(cls):
+        '''
+        create the database table storing rows of this type
+        '''
+        cls(cls.get_example_row()).save()
+        cls.delete_all()
+
+    @classmethod
+    def get_example_row(cls):
+        return {
+            'uuid': str(uuid4()),
+        }
+
+    @classmethod
     def iter_all(cls, **kwargs):
         db = get_db()
         return (cls(i) for i in db[cls.TABLENAME].all(**kwargs))
+
+    @classmethod
+    def count(cls, **kwargs):
+        db = get_db()
+        return db[cls.TABLENAME].count(**kwargs)
 
     @classmethod
     def find_one(cls, _none_if_missing=False, **kwargs):
@@ -308,6 +327,16 @@ class Mission(Model):
     def by_start(cls):
         return cls.iter_all(order_by='start')
 
+    @classmethod
+    def get_example_row(cls):
+        return {
+            'start': 1,
+            'name': 'm',
+            'steps': 's1;s2',
+            'cur_step': 0,
+            'archived': False,
+        } | super().get_example_row()
+
 class MatchFunction:
     '''
     returned by Matcher.match_functions
@@ -396,6 +425,15 @@ class Matcher(Model):
             kwargs['order_by'] = 'priority'
         return super().iter_all(**kwargs)
 
+    @classmethod
+    def get_example_row(cls):
+        return {
+            'mission_uuid': str(uuid4()),
+            'vessel_name': 'v',
+            'soi_name': 's',
+            'priority': 1,
+        } | super().get_example_row()
+
 class MissionTransitionListener:
     def after_transition(self, event, source, target):
         logger.warning(f"mission transition {source.id} -> {target.id}")
@@ -427,6 +465,14 @@ class VesselProgress(Model):
             'progress': self.progress,
         })
         return db_row
+
+    @classmethod
+    def get_example_row(cls):
+        return {
+            'vessel_id': str(uuid4()),
+            'in_game_time': 1.0,
+            'progress': 'prelaunch',
+        } | super().get_example_row()
 
     @classmethod
     def record(cls, vessel_id, in_game_time, progress):
@@ -585,6 +631,27 @@ class Update(Model):
         self.heading = float_or_none(row_obj.get('heading'))
         self.mission_uuid = string_or_none(row_obj.get('mission_uuid'))
 
+    @classmethod
+    def get_example_row(cls):
+        return {
+            'irl_time': datetime.now().astimezone(),
+            'game_status': GameStatus.FLIGHT,
+            'in_game_time': 1.0,
+            'vessel_name': 'v',
+            'vessel_id': str(uuid4()),
+            'soi_name': 's',
+            'dv_last_stage': 1.0,
+            'altitude_sea_level': 1.0,
+            'altitude_terrain': 1.0,
+            'velocity': 1.0,
+            'velocity_h': 1.0,
+            'velocity_v': 1.0,
+            'roll': 1.0,
+            'pitch': 1.0,
+            'heading': 1.0,
+            'mission_uuid': str(uuid4()),
+        } | super().get_example_row()
+
     def __lt__(self, other):
         return self.irl_time < other.irl_time
 
@@ -696,7 +763,7 @@ class Update(Model):
                         raise ValueError(f'mission {matcher.mission_uuid} referenced by matcher {matcher.uuid} does not exist') from root_exc
                     vessel.mission_uuid = mission.uuid
                     logger.warning(
-                        'associating vessel with mission', 
+                        f'associating vessel with mission via {matcher}', 
                         vessel_id=update.vessel_id, 
                         mission_uuid=vessel.mission_uuid)
                     break
@@ -706,10 +773,18 @@ class Update(Model):
 
         with logger.contextualize(
                 mission_uuid=vessel.mission_uuid, vessel_id=update.vessel_id):
-            # give state machine callbacks access to some important vars
-            g.mission_uuid = vessel.mission_uuid
-            g.in_game_time = update.in_game_time # TODO remove this, it's part of the update
+            # TODO these were removed when we stopped using callbacks via state machine
+            # because that was hard to make work
+            # g.mission_uuid = vessel.mission_uuid
+            orig_state = vessel.state.current_state_value
             vessel.state.advance(update=update)
+            if vessel.state.current_state_value != orig_state:
+                # TODO move this to a callback via state machine listener
+                logger.warning(f"mission transition {orig_state} -> {vessel.state.current_state_value}")
+                VesselProgress.record(
+                    vessel.mission_uuid,
+                    update.in_game_time,
+                    vessel.state.current_state_value)
         update.save()
 
         vessel.igt_last_update = update.in_game_time
@@ -750,3 +825,11 @@ class Vessel(Model):
             'state': self.state.configuration_values[0], # TODO This returns 'prelaunch'; does not update with latest state change
             'mission_uuid': self.mission_uuid,
         }
+
+    @classmethod
+    def get_example_row(cls):
+        return {
+            'igt_last_update': 1.0,
+            'state': 'prelaunch',
+            'mission_uuid': str(uuid4()),
+        } | super().get_example_row()
