@@ -177,7 +177,28 @@ class KTimestamp:
         if protocol is PrepareProtocol:
             return self.time
 
-class Model:
+class IDFieldMeta(type):
+    '''
+    ID field handling for Model objects.
+
+    'IDFIELD' class attr is the field name for a uuid4.
+    This defaults to 'uuid'
+
+    Value of this field is generated if not provided.
+
+    Two use cases: 
+    1. generate an id and usually name it 'uuid'
+    2. re-use an existing uuid for our primary key and id field (KSP uses UUIDs)
+    '''
+    def __new__(cls, name, bases, dct):
+        if not dct.get('IDFIELD'):
+            dct['IDFIELD'] = 'uuid'
+
+        model_type = super().__new__(cls, name, bases, dct)
+
+        return model_type
+
+class Model(metaclass=IDFieldMeta):
     # class attrs
     # TABLENAME: database table name
     # JSON_TYPE_NAME: how to describe this type over the wire
@@ -188,12 +209,19 @@ class Model:
         '''
         for k, v in row_obj.items():
             setattr(self, k, v)
-        if not hasattr(self, 'uuid'):
-            self.uuid = str(uuid4())
+        if not hasattr(self, self.IDFIELD):
+            setattr(self, self.id_field_name(), str(uuid4()))
+
+    @classmethod
+    def id_field_name(cls):
+        return cls.IDFIELD
+
+    def id_field_value(self):
+        return getattr(self, self.IDFIELD)
 
     def __repr__(self):
         retval = super().__repr__()
-        return retval[:-1] + ' (' + short_uuid(self.uuid) + ')>'
+        return retval[:-1] + ' (' + short_uuid(self.id_field_value()) + ')>'
 
     @classmethod
     def create_table(cls):
@@ -206,7 +234,7 @@ class Model:
     @classmethod
     def get_example_row(cls):
         return {
-            'uuid': str(uuid4()),
+            cls.id_field_name(): str(uuid4()),
         }
 
     @classmethod
@@ -218,6 +246,14 @@ class Model:
     def count(cls, **kwargs):
         db = get_db()
         return db[cls.TABLENAME].count(**kwargs)
+
+    @classmethod
+    def get(cls, idval, **kwargs):
+        '''
+        retrieve by ID
+        '''
+        kwargs[cls.id_field_name()] = idval
+        return cls.find_one(**kwargs)
 
     @classmethod
     def find_one(cls, _none_if_missing=False, **kwargs):
@@ -238,17 +274,16 @@ class Model:
         '''
         return a database row - a dict - for storage
         '''
-        return {
-            'uuid': self.uuid
-        }
+        return {self.id_field_name(): self.id_field_value()}
 
     def save(self):
         db = get_db()
-        db[self.TABLENAME].upsert(self.as_db_row(), ["uuid"])
+        db[self.TABLENAME].upsert(self.as_db_row(), [self.id_field_name()])
 
     def delete(self):
         db = get_db()
-        db[self.TABLENAME].delete(uuid=self.uuid)
+        del_filters = {self.id_field_name(): self.id_field_value()}
+        db[self.TABLENAME].delete(**del_filters)
 
     def as_json_dict(self):
         '''
@@ -259,7 +294,7 @@ class Model:
         '''
         val = self.as_db_row()
         val['type'] = self.JSON_TYPE_NAME
-        val['url'] = f'/{self.JSON_TYPE_NAME}/{self.uuid}'
+        val['url'] = f'/{self.JSON_TYPE_NAME}/{self.id_field_value()}'
         return val
 
 # data model notes
@@ -434,12 +469,12 @@ class Matcher(Model):
             'priority': 1,
         } | super().get_example_row()
 
-class MissionTransitionListener:
-    def after_transition(self, event, source, target):
-        logger.warning(f"mission transition {source.id} -> {target.id}")
-        raise Exception("below isn't being called; g isn't populated")
-        if getattr(g, 'mission_uuid'):
-            VesselProgress.record(g.mission_uuid, g.in_game_time, target.id)
+# class MissionTransitionListener:
+#     def after_transition(self, event, source, target):
+#         logger.warning(f"mission transition {source.id} -> {target.id}")
+#         raise Exception("below isn't being called; g isn't populated")
+#         if getattr(g, 'mission_uuid'):
+#             VesselProgress.record(g.mission_uuid, g.in_game_time, target.id)
 
 
 class VesselProgress(Model):
@@ -457,22 +492,24 @@ class VesselProgress(Model):
         self.in_game_time = row_obj['in_game_time']
         self.progress = row_obj['progress']
 
-    def as_db_row(self):
-        db_row = super().as_db_row()
-        db_row.update({
-            'vessel_id': self.vessel_id,
-            'in_game_time': self.in_game_time,
-            'progress': self.progress,
-        })
-        return db_row
+    def save(self):
+        '''
+        override and disable; direct to record instead
+        '''
+        raise Exception('use VesselProgress.record instead')
 
     @classmethod
-    def get_example_row(cls):
-        return {
+    def create_table(cls):
+        '''
+        override base class to avoid save(); use a slightly different strat
+        '''
+        table = get_db()[cls.TABLENAME]
+        table.upsert({
             'vessel_id': str(uuid4()),
-            'in_game_time': 1.0,
             'progress': 'prelaunch',
-        } | super().get_example_row()
+            'in_game_time': 1.0,
+            }, ['vessel_id'])
+        table.delete()
 
     @classmethod
     def record(cls, vessel_id, in_game_time, progress):
@@ -492,11 +529,11 @@ class VesselProgress(Model):
             # even if the IGT increases
             return
 
-        VesselProgress({
+        get_db()[cls.TABLENAME].upsert({
             'vessel_id': vessel_id,
             'progress': progress,
             'in_game_time': in_game_time,
-        }).save()
+            }, ['vessel_id'])
 
 class VesselMachine(StateChart):
     '''
@@ -535,7 +572,7 @@ class VesselMachine(StateChart):
     )
 
     # listeners
-    listeners = [MissionTransitionListener]
+    # listeners = [MissionTransitionListener]
     
     def launch_start(self, update=None, **kwargs):
         return update.situation == 'FLYING'
@@ -794,16 +831,17 @@ class Update(Model):
 
 class Vessel(Model):
     '''
-    track progress per Vessel, which is KSP's identifier for a single vehicle
+    track progress per Vessel, which is KSP's identifier for a single vehicle.
+    Singleton db row per Vessel; do not allow duplicates.
 
     Each mission has multiple Vessels
     '''
     TABLENAME = 'vessel'
     JSON_TYPE_NAME = 'vessel'
+    IDFIELD='vessel_id'
 
     def __init__(self, rowobj):
-        # ksp's vessel ID
-        self.uuid = rowobj['uuid']
+        super().__init__(rowobj)
         # when we last changed progress to a new value
         self.igt_last_update = rowobj['igt_last_update']
         # instantiate the state machine with last known state
@@ -820,11 +858,10 @@ class Vessel(Model):
 
     def as_db_row(self):
         return {
-            'uuid': self.uuid,
             'igt_last_update': self.igt_last_update,
             'state': self.state.configuration_values[0], # TODO This returns 'prelaunch'; does not update with latest state change
             'mission_uuid': self.mission_uuid,
-        }
+        } | super().as_db_row()
 
     @classmethod
     def get_example_row(cls):

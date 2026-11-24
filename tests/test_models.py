@@ -7,7 +7,7 @@ import kspoverlay
 
 from datetime import datetime, UTC, timedelta
 from time import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 @mark.parametrize(
     "test_input,expected",
@@ -65,6 +65,69 @@ def test_KTimestamp_asinterval(app_ctx, test_input, expected):
 def test_KTimestamp_parse(app_ctx, test_input, expected):
     actual = models.KTimestamp.parse(test_input)
     assert expected == actual
+
+def test_Model_idmeta_defaults(app_ctx):
+    class TestModel(models.Model):
+        TABLENAME='test_model'
+        def __init__(self, rowobj):
+            super().__init__(rowobj)
+            self.attr1 = rowobj['attr1']
+
+        def as_db_row(self):
+            return {
+                'attr1': self.attr1
+            } | super().as_db_row()
+
+    tm1 = TestModel({'attr1': 'hi'})
+    tm2 = TestModel({'attr1': 'bye'})
+    tm2.save()
+    assert 'uuid' == tm1.id_field_name()
+    assert UUID(tm1.id_field_value())
+    assert 'hi' == tm1.attr1
+
+    tm1.save()
+    tm1 = TestModel.get(tm1.id_field_value())
+    assert 'hi' == tm1.attr1
+
+    tm2 = TestModel.get(tm2.id_field_value())
+    assert 'bye' == tm2.attr1
+    assert tm2.id_field_value() != tm1.id_field_value()
+
+def test_Model_idmeta_external(app_ctx):
+    class TestExtModel(models.Model):
+        IDFIELD='ext_id'
+        TABLENAME='test_ext_model'
+        def __init__(self, rowobj):
+            super().__init__(rowobj)
+            self.attr1 = rowobj['attr1']
+
+        def as_db_row(self):
+            return {
+                'attr1': self.attr1
+            } | super().as_db_row()
+
+    id1, id2 = str(uuid4()), str(uuid4())
+    tm1 = TestExtModel({'ext_id': id1, 'attr1': 'hi'})
+    tm2 = TestExtModel({'ext_id': id2, 'attr1': 'bye'})
+    tm2.save()
+    assert 'ext_id' == tm1.id_field_name()
+    assert UUID(tm1.id_field_value())
+    assert 'hi' == tm1.attr1
+
+    tm1.save()
+    tm1 = TestExtModel.get(tm1.id_field_value())
+    assert 'hi' == tm1.attr1
+
+    tm2 = TestExtModel.get(tm2.id_field_value())
+    assert 'bye' == tm2.attr1
+    assert tm2.id_field_value() != tm1.id_field_value()
+
+    tm3 = TestExtModel({'attr1': 'generated id'})
+    tm3.save()
+    tm3 = TestExtModel.get(tm3.id_field_value())
+    assert 'generated id' == tm3.attr1
+    assert UUID(tm3.id_field_value())
+
 
 def test_Mission_saveload(app_ctx):
     m1 = models.Mission({"name": "M1", "start": 123})
@@ -227,13 +290,13 @@ def test_Vessel_saveload(app_ctx):
     vid = str(uuid4())
     mid = str(uuid4())
     v = models.Vessel({
-        'uuid': vid, 'igt_last_update': 100, 'mission_uuid': mid})
+        'vessel_id': vid, 'igt_last_update': 100, 'mission_uuid': mid})
     assert v.state.configuration_values[0] == 'prelaunch'
     v.save()
 
-    v = models.Vessel.find_one(uuid=vid)
+    v = models.Vessel.get(vid)
     assert v.state.configuration_values[0] == 'prelaunch'
-    assert v.uuid == vid
+    assert v.id_field_value() == vid
     assert v.mission_uuid == mid
     assert v.igt_last_update == 100.0
 
@@ -242,9 +305,9 @@ def test_Vessel_saveload(app_ctx):
     assert v.state.configuration_values[0] == 'launch'
     v.save()
 
-    v = models.Vessel.find_one(uuid=vid)
+    v = models.Vessel.get(vid)
     assert 'launch' == v.state.configuration_values[0]
-    assert v.uuid == vid
+    assert v.id_field_value() == vid
     assert v.mission_uuid == mid
     # abstraction leak: the state machine doesn't update the Vessel, only VesselProgress
     assert v.igt_last_update == 100
@@ -270,10 +333,85 @@ def test_Update_put_latest(app_ctx):
             models.Mission]:
         modeltype.delete_all()
 
-    vid1 = str(uuid4())
-    models.Update.put_latest(_update_vals('v1', 'Kerbin', in_game_time=timedelta(seconds=5), vessel_id=vid1))
+    vid1, vid2 = str(uuid4()), str(uuid4())
+    models.Update.put_latest(_update_vals(
+        'v1',
+        'Kerbin',
+        in_game_time=timedelta(seconds=5),
+        vessel_id=vid1,
+        situation='prelaunch'))
+    models.Update.put_latest(_update_vals(
+        'v2',
+        'Kerbin',
+        in_game_time=timedelta(seconds=4),
+        vessel_id=vid2,
+        situation='flying'))
 
+    assert 2 == models.Vessel.count()
     assert 1 == models.Vessel.count(uuid=vid1)
     v1 = models.Vessel.find_one(uuid=vid1)
     assert not v1.mission_uuid
     assert 5.0 == v1.igt_last_update
+    assert 1 == models.VesselProgress.count(vessel_id=vid1)
+    vp = models.VesselProgress.find_one(vessel_id=vid1)
+    assert 'prelaunch' == vp.progress
+    assert 5.0 == vp.in_game_time
+    vp = models.VesselProgress.find_one(vessel_id=vid2)
+    assert 'flying' == vp.progress
+    assert 4.0 == vp.in_game_time
+    
+
+    # one vessel row, updated time
+    models.Update.put_latest(_update_vals(
+        'v1',
+        'Kerbin',
+        in_game_time=timedelta(seconds=6),
+        vessel_id=vid1,
+        situation='prelaunch'))
+    assert 1 == models.Vessel.count(uuid=vid1)
+    v1 = models.Vessel.find_one(uuid=vid1)
+    # vessel's update time gets bumped
+    assert 6.0 == v1.igt_last_update
+    # ... but vesselprogress's doesn't
+    vp = models.VesselProgress.find_one(vessel_id=vid1)
+    assert 'prelaunch' == vp.progress
+    assert 5.0 == vp.in_game_time
+
+    # add a Mission and a Matcher
+    mid1, mid2 = str(uuid4()), str(uuid4())
+    models.Mission({
+        'uuid': mid1,
+        'name': 'm1',
+        'start': 1.0,
+    }).save()
+    models.Mission({
+        'uuid': mid2,
+        'name': 'm2',
+        'start': 2.0,
+    }).save()
+
+    models.Matcher({
+        'mission_uuid': mid1,
+        'vessel_name': 'v1.*',
+        'priority': 10,
+    }).save()
+    models.Matcher({
+        'mission_uuid': mid2,
+        'soi_name': 'Eeloo',
+        'priority': 10,
+    }).save()
+
+    models.Update.put_latest(_update_vals(
+        'v1',
+        'Kerbin',
+        in_game_time=timedelta(seconds=7),
+        vessel_id=vid1))
+    assert 1 == models.Vessel.count(uuid=vid1)
+    v1 = models.Vessel.find_one(uuid=vid1)
+    assert 7.0 == v1.igt_last_update
+    assert mid1 == v1.mission_uuid
+
+@mark.xfail
+def test_Update_put_latest_igt_revert(app_ctx):
+    raise NotImplementedError
+
