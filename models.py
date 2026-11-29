@@ -894,8 +894,7 @@ class Update(Model):
                 vessel_log.vessel_id,
                 vessel_log.mission_uuid,
                 vessel_log.in_game_time,
-                vessel_log.progress,
-                mission.archived
+                vessel_log.progress
             FROM
                 vessel_log left join mission on
                 vessel_log.mission_uuid = mission.uuid
