@@ -264,6 +264,8 @@ class Model(metaclass=IDFieldMeta):
         '''
         retrieve by ID
         '''
+        if not idval:
+            raise ValueError('invalid / empty value')
         kwargs[cls.id_field_name()] = idval
         return cls.find_one(**kwargs)
 
@@ -331,6 +333,9 @@ class Mission(Model):
     JSON_TYPE_NAME = 'mission'
 
     def __init__(self, row_obj):
+        '''
+        archived defaults to False
+        '''
         super().__init__(row_obj)
         self._start = KTimestamp(row_obj['start'])
         self.name = row_obj['name']
@@ -404,6 +409,13 @@ class MatchFunction:
         if soi_name:
             is_match = is_match and (update.soi_name == soi_name)
         return is_match
+
+    def __repr__(self):
+        retval = super().__repr__()
+        return retval[:-1] + \
+            ' (mission_uuid=' + repr(self.mission_uuid) + \
+            ', params=' + repr(self.params).replace('{', '{{').replace('}', '}}') + \
+            ', priority=' + repr(self.priority) + ')>'
 
 class Matcher(Model):
     TABLENAME = 'matcher'
@@ -507,7 +519,7 @@ class VesselLog(Model):
     independently; e.g. we first map to a VesselMachine, and later to 
     a Mission. We handle this by adding another row.
     '''
-    TABLENAME = 'vessel_progress'
+    TABLENAME = 'vessel_log'
     
     def __init__(self, row_obj):
         if any(
@@ -537,6 +549,7 @@ class VesselLog(Model):
                 'vessel_id': str(uuid4()),
                 'progress': 'prelaunch',
                 'in_game_time': 1.0,
+                'mission_uuid': str(uuid4()),
             }, ['uuid'])
         table.delete()
 
@@ -752,7 +765,6 @@ class Update(Model):
         self.roll = float_or_none(row_obj.get('roll'))
         self.pitch = float_or_none(row_obj.get('pitch'))
         self.heading = float_or_none(row_obj.get('heading'))
-        self.mission_uuid = string_or_none(row_obj.get('mission_uuid'))
         self.node_start = float_or_none(row_obj.get('node_start'))
         self.node_magnitude = float_or_none(row_obj.get('node_magnitude'))
         self.node_burn_time = float_or_none(row_obj.get('node_burn_time'))
@@ -775,7 +787,6 @@ class Update(Model):
             'roll': 1.0,
             'pitch': 1.0,
             'heading': 1.0,
-            'mission_uuid': str(uuid4()),
             'node_start': 1.0,
             'node_magnitude': 1.0,
             'node_burn_time': 1.0,
@@ -815,7 +826,6 @@ class Update(Model):
             'roll': self.roll,
             'pitch': self.pitch,
             'heading': self.heading,
-            'mission_uuid': self.mission_uuid,
             'node_start': self.node_start,
             'node_magnitude': self.node_magnitude,
             'node_burn_time': self.node_burn_time,
@@ -872,28 +882,49 @@ class Update(Model):
     @classmethod
     def put_latest(cls, vals):
         update = Update(vals)
+        should_save = False
         
         # remove future rows
         # this can happen if the playback reverts
         VesselLog.delete_all(
             vessel_id=update.vessel_id,
             in_game_time={'>': update.in_game_time})
-        vessel = VesselLog.find_one(
+        vessel_result = get_db().query(
+            '''SELECT
+                vessel_log.vessel_id,
+                vessel_log.mission_uuid,
+                vessel_log.in_game_time,
+                vessel_log.progress,
+                mission.archived
+            FROM
+                vessel_log left join mission on
+                vessel_log.mission_uuid = mission.uuid
+            WHERE
+                vessel_log.vessel_id = :vessel_id AND
+                vessel_log.in_game_time <= :in_game_time AND
+                mission.archived = false
+            ORDER BY
+                vessel_log.in_game_time DESC
+            LIMIT 1
+            ''',
             vessel_id=update.vessel_id,
-            in_game_time={'<=': update.in_game_time},
-            _none_if_missing=True,
-            order_by=['-in_game_time'])
-
-        if vessel:
-            orig_progress = vessel.progress
-            mission_uuid = vessel.mission_uuid
-        else:
+            in_game_time=update.in_game_time,
+        )
+        try:
+            vessel = next(iter(vessel_result))
+            orig_progress = vessel['progress']
+            mission_uuid = vessel['mission_uuid']
+        except StopIteration:
+            vessel = None
+            should_save = True
             orig_progress = VesselMachine.guess_state(update)
-            mission_uuid = None
             logger.warning(f'previously-unseen vessel; state guessed: {orig_progress}', vessel_id=update.vessel_id)
-            
+            mission_uuid = None
+    
         if not mission_uuid:
-            # vessel hasn't been associated with a mission, do matcher searchh
+            # vessel hasn't been associated with a mission, do matcher search
+            # note: match_functions excludes matchers for archived missions
+            # so this can't undo the validation above
             for matcher in Matcher.match_functions():
                 if matcher(update):
                     try:
@@ -902,14 +933,12 @@ class Update(Model):
                         # explain this ValueError to be helpful
                         raise ValueError(f'mission {matcher.mission_uuid} referenced by matcher {matcher.id_field_value()} does not exist') from root_exc
                     mission_uuid = mission.id_field_value()
+                    should_save = True
                     logger.warning(
                         f'associating vessel with mission via {matcher}', 
                         vessel_id=update.vessel_id, 
                         mission_uuid=getattr(vessel, 'mission_uuid', None))
                     break
-
-        # TODO handle IGT reversions
-        # if IGT goes backwards, restore recorded state
 
         with logger.contextualize(
                 mission_uuid=mission_uuid, vessel_id=update.vessel_id):
@@ -919,16 +948,14 @@ class Update(Model):
             
             # attempt state machine transition
             vm = VesselMachine()
-            if orig_progress:
-                vm.current_state_value = orig_progress
+            vm.current_state_value = orig_progress
             vm.advance(update=update)
             if vm.current_state_value != orig_progress:
+                should_save = True
                 # TODO move this to a callback via state machine listener
                 logger.warning(f"vessel transition {orig_progress} -> {vm.current_state_value}")
 
-            if not vessel or \
-                    (vm.current_state_value != orig_progress) or \
-                    (mission_uuid and not vessel.mission_uuid):
+            if should_save:
                 # at least one change, save a new row
                 VesselLog.record(
                     update.vessel_id,

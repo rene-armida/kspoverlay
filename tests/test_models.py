@@ -304,11 +304,10 @@ def test_Update_get_latest(app_ctx):
 
 def test_Update_put_latest(app_ctx):
     '''
-    cover Update.put_latest, which has 3 main side effects:
+    cover Update.put_latest, which has 2 main side effects:
 
     1. write Update, which is always replaced
-    2. write Vessel, if the vessel is new
-    3. write VesselLog if the state machine advances
+    2. write VesselLog if it meets one of record's criteria
 
     There's also some small associations to verify: 
     - Vessel links to Mission when Update is matched by a Matcher
@@ -365,12 +364,12 @@ def test_Update_put_latest(app_ctx):
     # add a Mission and a Matcher
     mid1, mid2 = str(uuid4()), str(uuid4())
     models.Mission({
-        'uuid': mid1,
+        models.Mission.id_field_name(): mid1,
         'name': 'm1',
         'start': 1.0,
     }).save()
     models.Mission({
-        'uuid': mid2,
+        models.Mission.id_field_name(): mid2,
         'name': 'm2',
         'start': 2.0,
     }).save()
@@ -391,7 +390,6 @@ def test_Update_put_latest(app_ctx):
         'v1',
         'Kerbin',
         in_game_time=timedelta(seconds=7),
-        mission_uuid=mid1,
         vessel_id=vid1,
         situation=models.Situation.PRELAUNCH))
     assert 2 == models.VesselLog.count(vessel_id=vid1)
@@ -405,7 +403,6 @@ def test_Update_put_latest(app_ctx):
         'v1',
         'Kerbin',
         in_game_time=timedelta(seconds=8),
-        mission_uuid=mid1,
         vessel_id=vid1,
         situation=models.Situation.PRELAUNCH))
     assert 2 == models.VesselLog.count(vessel_id=vid1)
@@ -419,7 +416,6 @@ def test_Update_put_latest(app_ctx):
         'v1',
         'Kerbin',
         in_game_time=timedelta(seconds=9),
-        mission_uuid=mid1,
         vessel_id=vid1,
         situation=models.Situation.FLYING))
     assert 3 == models.VesselLog.count(vessel_id=vid1)
@@ -434,7 +430,6 @@ def test_Update_put_latest(app_ctx):
         'v1',
         'Kerbin',
         in_game_time=timedelta(seconds=8.5),
-        mission_uuid=mid1,
         vessel_id=vid1,
         situation=models.Situation.PRELAUNCH))
     # count decreased by one
@@ -444,3 +439,22 @@ def test_Update_put_latest(app_ctx):
     assert 7.0 == vl.in_game_time
     assert mid1 == vl.mission_uuid
     assert models.VesselMachine.prelaunch.id == vl.progress
+
+    # archive the associated mission; should trigger new VL
+    m1 = models.Mission.get(mid1)
+    m1.archived = True
+    m1.save()
+    models.Update.put_latest(_update_vals(
+        'v1',
+        'Kerbin',
+        in_game_time=timedelta(seconds=1000.0),
+        vessel_id=vid1,
+        situation=models.Situation.ORBITING))
+    # count increased by one
+    assert 3 == models.VesselLog.count(vessel_id=vid1)
+    vl = models.VesselLog.most_recent(vid1, 1000.0)
+    # we've backed up to the update for t=7
+    assert 1000.0 == vl.in_game_time
+    assert None == vl.mission_uuid
+    assert models.VesselMachine.orbit.id == vl.progress
+
