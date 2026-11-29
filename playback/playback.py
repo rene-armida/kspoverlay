@@ -90,11 +90,14 @@ def print_frame(frame):
     json.dump(frame, sys.stdout, indent=2)
     print('')
 
-def send_frame(endpoint, frame):
+def send_frame(endpoint, invoke_pdb, frame):
     '''
     send the info in the frame to the backend
     '''
-    requests.post(endpoint, json=frame)
+    response = requests.post(endpoint, json=frame)
+    if not response.ok:
+        import pdb
+        pdb.set_trace()
 
 def main(): 
     argp = argparse.ArgumentParser(
@@ -104,9 +107,10 @@ def main():
     argp.add_argument("--timescale", "-ts", type=float, default=1, help="positive is faster, e.g. 2 == double speed; 0.5 == half speed")
     argp.add_argument("--dry-run", action="store_true", help="print instead of sending")
     argp.add_argument("--endpoint", "-e", default="http://localhost:8000", help="HTTP endpoint for backend server")
+    argp.add_argument("--pdb", action="store_true", help="interrupt playback and invoke PDB most-mortem upon non-2xx response")
 
     args = argp.parse_args()
-    send_fn = print_frame if args.dry_run else partial(send_frame, args.endpoint)
+    send_fn = print_frame if args.dry_run else partial(send_frame, args.endpoint, args.pdb)
     
     with args.request_log:
         frame_maker = FrameMaker(args.request_log, args.timescale)
