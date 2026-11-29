@@ -1,6 +1,6 @@
 from fixtures import *
 
-from models import KTimestamp, Mission, Matcher, Update, get_db
+from models import KTimestamp, Mission, Matcher, Update, Situation, get_db
 from kspoverlay import app, format_log
 
 from contextlib import contextmanager 
@@ -8,6 +8,7 @@ from datetime import datetime
 from io import StringIO
 import re
 from tempfile import NamedTemporaryFile
+from uuid import uuid4
 
 from loguru import logger
 from pytest import mark
@@ -117,7 +118,9 @@ def test_post_update(app_ctx):
 			"status": "flight",
 			"in_game_time": 121.183,
 			"soi_name": "Kerbin",
+			"vessel_id": str(uuid4()),
 			"vessel_name": "Stayputnik",
+			"situation": Situation.FLYING,
 		}
 	)
 	class AssertMsg:
@@ -143,7 +146,7 @@ def test_post_update(app_ctx):
 				'\n'.join(message_lines)
 
 	# status 202 indicates not matched to a Mission
-	assert resp.status_code == 202, AssertMsg(resp.text)
+	assert 202 == resp.status_code, AssertMsg(resp.text)
 
 	update_dt = '2026-07-03T21:25:56.778929+00:00'
 	resp = client.post(
@@ -153,10 +156,12 @@ def test_post_update(app_ctx):
 			"status": "flight",
 			"in_game_time": 122.1,
 			"soi_name": "Kerbin",
+			"vessel_id": str(uuid4()),
 			"vessel_name": "Freighter Alpha Debris",
+			"situation": Situation.ORBITING,
 		}
 	)
-	assert 200 == resp.status_code
+	assert 200 == resp.status_code, AssertMsg(resp.text)
 
 	update = Update.get_latest()
 	assert update.irl_time == datetime.fromisoformat(update_dt).astimezone()
@@ -169,7 +174,9 @@ def test_post_update(app_ctx):
 			"status": "flight",
 			"in_game_time": 123.1,
 			"soi_name": "Gateway",
+			"vessel_id": str(uuid4()),
 			"vessel_name": "Merced",
+			"situation": Situation.ORBITING,
 		}
 	)
 	assert 200 == resp.status_code

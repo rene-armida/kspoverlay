@@ -11,7 +11,7 @@ from enum import StrEnum, Enum
 from itertools import chain
 from re import fullmatch
 from sys import stderr
-from uuid import uuid4
+from uuid import uuid4, UUID
 
 # priorities can be any int
 DEFAULT_PRIORITY = 5
@@ -19,6 +19,11 @@ DEFAULT_PRIORITY = 5
 RHODE_MEAN_ALT = 13338.2 * 1000 * 1000
 HOMEWORLDS = ['Kerbin', 'Rhode', 'Lua']
 STARS = ['Kerbol', 'The Sun', 'Sun', 'Tempus System Barycenter']
+
+# burns must be at least this many m/s large to warrant a display change
+BURN_MAGNITUDE_THRESHOLD = 500.0
+# switch to the burn view this many seconds in advance of a node
+BURN_START_COUNTDOWN = 30.0
 
 def get_db(url=None, reset=False):
     '''
@@ -60,6 +65,13 @@ def string_or_none(val):
 
 def float_or_none(val):
     return val and float(val) or None
+
+def uuid_or_none(val):
+    if not val:
+        return None
+    # let exceptions propagate from validation
+    uuid = UUID(val)
+    return str(uuid)
 
 # custom errors
 
@@ -266,9 +278,9 @@ class Model(metaclass=IDFieldMeta):
         return cls(found)
 
     @classmethod
-    def delete_all(cls):
+    def delete_all(cls, **filters):
         db = get_db()
-        db[cls.TABLENAME].delete()
+        db[cls.TABLENAME].delete(**filters)
 
     def as_db_row(self):
         '''
@@ -299,10 +311,10 @@ class Model(metaclass=IDFieldMeta):
 
 # data model notes
 # Mission 1:* Vessel
-# Vessel 1:* VesselProgress
+# Vessel 1:* VesselLog
 # Vessel contains state machine for individual vessels
 # but the overall "progress" as shown on screen is owned by Mission
-# VesselProgress is a log, many entries for each Vessel
+# VesselLog is a log, many entries for each Vessel
 # Vessels get associated with a Mission via Matchers
 # once associated, that association isn't updated
 # this is usually ok - most vehicles are part of only one mission, 
@@ -474,29 +486,45 @@ class Matcher(Model):
 #         logger.warning(f"mission transition {source.id} -> {target.id}")
 #         raise Exception("below isn't being called; g isn't populated")
 #         if getattr(g, 'mission_uuid'):
-#             VesselProgress.record(g.mission_uuid, g.in_game_time, target.id)
+#             VesselLog.record(g.mission_uuid, g.in_game_time, target.id)
 
 
-class VesselProgress(Model):
+class VesselLog(Model):
     '''
     Log of mission state machine transitions for individual Vessels.
 
     in_game_time is the earliest that the vessel reached that milestone
     this allows for rollbacks checking IGT.
+
+    This is a mapping table. Vessel is mapped to two different things:
+    1. a 'progress' value of VesselMachine state
+    2. a Mission via 'mission_uuid'
+
+    save() is disabled to make rows const. record adds new rows and
+    prunes duplicates.
+
+    Because we have two mappings, it's possible for those to change 
+    independently; e.g. we first map to a VesselMachine, and later to 
+    a Mission. We handle this by adding another row.
     '''
     TABLENAME = 'vessel_progress'
     
     def __init__(self, row_obj):
+        if any(
+                not row_obj.get(i) for i in 
+                ['vessel_id', 'in_game_time', 'progress']):
+            raise ValueError('missing some required args')
         super().__init__(row_obj)
         self.vessel_id = row_obj['vessel_id']
         self.in_game_time = row_obj['in_game_time']
         self.progress = row_obj['progress']
+        self.mission_uuid = uuid_or_none(row_obj.get('mission_uuid'))
 
     def save(self):
         '''
         override and disable; direct to record instead
         '''
-        raise Exception('use VesselProgress.record instead')
+        raise Exception('use VesselLog.record instead')
 
     @classmethod
     def create_table(cls):
@@ -505,14 +533,15 @@ class VesselProgress(Model):
         '''
         table = get_db()[cls.TABLENAME]
         table.upsert({
-            'vessel_id': str(uuid4()),
-            'progress': 'prelaunch',
-            'in_game_time': 1.0,
-            }, ['vessel_id'])
+                cls.id_field_name(): str(uuid4()),
+                'vessel_id': str(uuid4()),
+                'progress': 'prelaunch',
+                'in_game_time': 1.0,
+            }, ['uuid'])
         table.delete()
 
     @classmethod
-    def record(cls, vessel_id, in_game_time, progress):
+    def record(cls, vessel_id, in_game_time, progress, mission_uuid=None):
         '''
         associate mission and progress at igt. all args are required.
 
@@ -521,96 +550,153 @@ class VesselProgress(Model):
         if any(not i for i in [vessel_id, in_game_time, progress]):
             raise ValueError(f'invalid args: {vessel_id}, {in_game_time}, {progress}')
 
+        mission_kwargs = {'mission_uuid': mission_uuid} if \
+            mission_uuid else {}
         if cls.find_one(
                 vessel_id=vessel_id,
                 progress=progress,
-                _none_if_missing=True):
-            # duplicate, ignore
-            # even if the IGT increases
+                in_game_time={'<=': in_game_time},
+                _none_if_missing=True,
+                **mission_kwargs):
+            # this transition has a duplicate at the same or earlier time
+            # we don't need to add a new row
             return
 
         get_db()[cls.TABLENAME].upsert({
-            'vessel_id': vessel_id,
-            'progress': progress,
-            'in_game_time': in_game_time,
-            }, ['vessel_id'])
+                cls.id_field_name(): str(uuid4()),
+                'vessel_id': vessel_id,
+                'progress': progress,
+                'in_game_time': in_game_time,
+                'mission_uuid': mission_uuid,
+            }, [cls.id_field_name()])
+
+    @classmethod
+    def by_vessel(cls, vessel_id, in_game_time):
+        '''
+        all VesselLog objects up to specified IGT
+        '''
+        return cls.iter_all(
+            vessel_id=vessel_id,
+            in_game_time={'<=': in_game_time},
+            order_by=['-in_game_time'])
+
+    @classmethod
+    def most_recent(cls, vessel_id, in_game_time):
+        '''
+        return VesselLog with in_game_time LTE that provided
+        '''
+        return cls.find_one(
+            vessel_id=vessel_id,
+            in_game_time={'<=': in_game_time},
+            _none_if_missing=True,
+            order_by=['-in_game_time'])
+
+    @classmethod
+    def mission_uuid(cls, vessel_id):
+        '''
+        return most recent mission ID mapped to this vessel
+        '''
+        try:
+            vp = cls.find_one(
+                vessel_id=vessel_id,
+                in_game_time={'<=': in_game_time})
+            return vp.mission_uuid
+        except ValueError:
+            return None
+        
 
 class VesselMachine(StateChart):
     '''
-    state machine for Vessel progress
+    state machine for Vessel progress, used to pick a display.
+
+    A display is the overlay mode. It shows a particular set of info
+    relevant to the current gameplay.
+
+    The state machine helps us determine which display is relevant.
+    It's necessary to know which states we've seen in the past, in
+    order to make sense of this.
+
+    Seeing a vessel for the first time means we have to make a
+    guess as to where we are on the timeline.
+
+    There is no final state. That's because of how our missions
+    utilize shared vehicles, like freighters and crew returners.
     '''
     # states
-    prelaunch = State(initial=True)
-    launch = State()
-    home_orbit = State()
-    transfer_out = State()
-    remote_edl = State()
-    remote_landed = State()
-    remote_ascent = State()
-    remote_orbit = State()
-    transfer_in = State()
-    home_orbit_return = State()
-    home_edl = State()
-    home_landed = State(final=True)
+    prelaunch = State(initial=True) # display's mission name, MET, tonnage, etc.
+    launch = State() # launch graphs while ascending, could be from a distant body
+    orbit = State() # could be around the homeworld, refueling, or the destination
+    edl = State() # trying to land, different set of graphs from launch
+    landed = State() # on surface of a body, don't display anything
+    burn = State() # executing a maneuver node
 
     # chart
-
     advance = (
-        prelaunch.to(launch, cond="launch_start")
-        | launch.to(home_orbit, cond="launch_end") 
-        | home_orbit.to(transfer_out, cond="transfer_out_start") 
-        | transfer_out.to(remote_edl, cond="direct_edl")
-        | transfer_out.to(remote_orbit, cond="transfer_out_orbit")
-        | remote_edl.to(remote_landed, cond="remote_edl_end")
-        | remote_landed.to(remote_ascent, cond="remote_landed_end")
-        | remote_ascent.to(remote_orbit, cond="launch_end")
-        | remote_orbit.to(transfer_in, cond="remote_orbit_transfer_in")
-        | remote_orbit.to(transfer_out, cond="remote_orbit_transfer_out")
-        | transfer_in.to(home_orbit_return, cond="transfer_in_end")
-        | home_orbit_return.to(home_edl, cond="remote_landed_end")
-        | home_edl.to(home_landed, cond="remote_edl_end")
+        prelaunch.to(launch, cond="up_or_down")
+        | launch.to(orbit, cond="in_orbit") 
+        | orbit.to(edl, cond="up_or_down") 
+        | orbit.to(burn, cond="start_burn")
+        | edl.to(landed, cond="on_surface")
+        | landed.to(launch, cond="up_or_down")
+        | burn.to(orbit, cond="end_burn")
     )
 
     # listeners
     # listeners = [MissionTransitionListener]
     
-    def launch_start(self, update=None, **kwargs):
-        return update.situation == 'FLYING'
+    def up_or_down(self, update=None, **kwargs):
+        return update.situation in [Situation.FLYING, Situation.SUB_ORBITAL]
 
-    def launch_end(self, update=None, **kwargs):
-        return update.situation == 'ORBITING'
+    def in_orbit(self, update=None, **kwargs):
+        return update.situation == Situation.ORBITING
 
-    def transfer_out_start(self, update=None, **kwargs):
-        return update.soi_name in STARS
+    def on_surface(self, update=None, **kwargs):
+        return update.situation in [Situation.LANDED, Situation.DOCKED]
 
-    def direct_edl(self, update=None, **kwargs):
-        return update.soi_name not in STARS and update.situation == 'SUBORBITAL'
+    def start_burn(self, update=None, **kwargs):
+        return (
+            update.situation == Situation.ORBITING and 
+            update.has_node and
+            update.node_magnitude > BURN_MAGNITUDE_THRESHOLD and
+            update.in_game_time > update.node_start - BURN_START_COUNTDOWN and
+            update.in_game_time < update.node_end)
 
-    def transfer_out_orbit(self, update=None, **kwargs):
-        return update.soi_name not in STARS and update.situation == 'ORBITING'
+    def end_burn(self, update=None, **kwargs):
+        return (
+            not update.has_node or
+            update.in_game_time < update.node_start - BURN_START_COUNTDOWN)
 
-    def remote_edl_end(self, update=None, **kwargs):
-        return update.situation in ['LANDED', 'SPLASHED']
-
-    def remote_landed_end(self, update=None, **kwargs):
-        return update.situation in ['FLYING', 'SUBORBITAL']
-
-    def remote_orbit_transfer_out(self, update=None, **kwargs):
+    @classmethod
+    def guess_state(cls, update):
         '''
-        leaving Merced, heading outbound to Kerbol or other destination beyond Rhode
+        return new instance without prior context
         '''
-        # engine should be firing, maneuver node exists and is on another soi
-        return False
-        # TODO
-        return update.thrust > 0
+        if update.situation == Situation.PRELAUNCH:
+            return cls.prelaunch.id
+        elif update.situation in [Situation.FLYING, Situation.SUB_ORBITAL]:
+            # we always guess EDL over launch because (1) prelaunch
+            # always guarantees we can differentiate a fresh craft
+            # (2) we usually revert and/or reload after a failed
+            # landing (3) some of those quicksaves are right after
+            # the retro deorbit burn. Failed ascents usually revert
+            # to the surface, which we can uniquely identify
+            return cls.edl.id
+        elif update.situation in [Situation.LANDED, Situation.SPLASHED]:
+            return cls.landed.id
+        return cls.orbit.id
 
-    def remote_orbit_transfer_in(self, update=None, **kwargs):
-        # TODO see above
-        return False
-
-    def transfer_in_end(self, update=None, **kwargs):
-        return update.soi_name in HOMEWORLDS and update.situation == 'ORBITING'
-
+class Situation(StrEnum):
+    '''
+    See https://anatid.github.io/XML-Documentation-for-the-KSP-API/class_vessel.html#acea90b73d9b4523383503ec82f2f63bb
+    '''
+    LANDED = 'LANDED'
+    SPLASHED = 'SPLASHED'
+    PRELAUNCH = 'PRELAUNCH'
+    FLYING = 'FLYING'
+    SUB_ORBITAL = 'SUB_ORBITAL'
+    ORBITING = 'ORBITING'
+    ESCAPING = 'ESCAPING'
+    DOCKED = 'DOCKED'
 
 class Display(StrEnum):
     '''
@@ -667,6 +753,9 @@ class Update(Model):
         self.pitch = float_or_none(row_obj.get('pitch'))
         self.heading = float_or_none(row_obj.get('heading'))
         self.mission_uuid = string_or_none(row_obj.get('mission_uuid'))
+        self.node_start = float_or_none(row_obj.get('node_start'))
+        self.node_magnitude = float_or_none(row_obj.get('node_magnitude'))
+        self.node_burn_time = float_or_none(row_obj.get('node_burn_time'))
 
     @classmethod
     def get_example_row(cls):
@@ -687,6 +776,9 @@ class Update(Model):
             'pitch': 1.0,
             'heading': 1.0,
             'mission_uuid': str(uuid4()),
+            'node_start': 1.0,
+            'node_magnitude': 1.0,
+            'node_burn_time': 1.0,
         } | super().get_example_row()
 
     def __lt__(self, other):
@@ -724,6 +816,9 @@ class Update(Model):
             'pitch': self.pitch,
             'heading': self.heading,
             'mission_uuid': self.mission_uuid,
+            'node_start': self.node_start,
+            'node_magnitude': self.node_magnitude,
+            'node_burn_time': self.node_burn_time,
         })
         return db_row
 
@@ -778,95 +873,75 @@ class Update(Model):
     def put_latest(cls, vals):
         update = Update(vals)
         
-        try:
-            vessel = Vessel.find_one(uuid=update.vessel_id)
-        except ValueError:
-            # TODO: why doesn't this message run?
-            logger.warning('previously-unseen vessel', vessel_id=update.vessel_id)
-            vessel = Vessel({
-                'uuid': update.vessel_id,
-                'igt_last_update': update.in_game_time,
-                'state': VesselMachine(),
-            })
+        # remove future rows
+        # this can happen if the playback reverts
+        VesselLog.delete_all(
+            vessel_id=update.vessel_id,
+            in_game_time={'>': update.in_game_time})
+        vessel = VesselLog.find_one(
+            vessel_id=update.vessel_id,
+            in_game_time={'<=': update.in_game_time},
+            _none_if_missing=True,
+            order_by=['-in_game_time'])
 
-        if not vessel.mission_uuid:
+        if vessel:
+            orig_progress = vessel.progress
+            mission_uuid = vessel.mission_uuid
+        else:
+            orig_progress = VesselMachine.guess_state(update)
+            mission_uuid = None
+            logger.warning(f'previously-unseen vessel; state guessed: {orig_progress}', vessel_id=update.vessel_id)
+            
+        if not mission_uuid:
             # vessel hasn't been associated with a mission, do matcher searchh
             for matcher in Matcher.match_functions():
                 if matcher(update):
                     try:
-                        mission = Mission.find_one(uuid=matcher.mission_uuid)
+                        mission = Mission.get(matcher.mission_uuid)
                     except ValueError as root_exc:
                         # explain this ValueError to be helpful
-                        raise ValueError(f'mission {matcher.mission_uuid} referenced by matcher {matcher.uuid} does not exist') from root_exc
-                    vessel.mission_uuid = mission.uuid
+                        raise ValueError(f'mission {matcher.mission_uuid} referenced by matcher {matcher.id_field_value()} does not exist') from root_exc
+                    mission_uuid = mission.id_field_value()
                     logger.warning(
                         f'associating vessel with mission via {matcher}', 
                         vessel_id=update.vessel_id, 
-                        mission_uuid=vessel.mission_uuid)
+                        mission_uuid=getattr(vessel, 'mission_uuid', None))
                     break
-        
+
         # TODO handle IGT reversions
         # if IGT goes backwards, restore recorded state
 
         with logger.contextualize(
-                mission_uuid=vessel.mission_uuid, vessel_id=update.vessel_id):
+                mission_uuid=mission_uuid, vessel_id=update.vessel_id):
             # TODO these were removed when we stopped using callbacks via state machine
             # because that was hard to make work
             # g.mission_uuid = vessel.mission_uuid
-            orig_state = vessel.state.current_state_value
-            vessel.state.advance(update=update)
-            if vessel.state.current_state_value != orig_state:
+            
+            # attempt state machine transition
+            vm = VesselMachine()
+            if orig_progress:
+                vm.current_state_value = orig_progress
+            vm.advance(update=update)
+            if vm.current_state_value != orig_progress:
                 # TODO move this to a callback via state machine listener
-                logger.warning(f"mission transition {orig_state} -> {vessel.state.current_state_value}")
-                VesselProgress.record(
-                    vessel.mission_uuid,
+                logger.warning(f"vessel transition {orig_progress} -> {vm.current_state_value}")
+
+            if not vessel or \
+                    (vm.current_state_value != orig_progress) or \
+                    (mission_uuid and not vessel.mission_uuid):
+                # at least one change, save a new row
+                VesselLog.record(
+                    update.vessel_id,
                     update.in_game_time,
-                    vessel.state.current_state_value)
+                    vm.current_state_value,
+                    mission_uuid=mission_uuid)
         update.save()
+        return bool(mission_uuid)
 
-        vessel.igt_last_update = update.in_game_time
-        vessel.save()
-        return bool(vessel.mission_uuid)
+    @property
+    def has_node(self):
+        return all([self.node_start, self.node_magnitude, self.node_burn_time])
 
-
-class Vessel(Model):
-    '''
-    track progress per Vessel, which is KSP's identifier for a single vehicle.
-    Singleton db row per Vessel; do not allow duplicates.
-
-    Each mission has multiple Vessels
-    '''
-    TABLENAME = 'vessel'
-    JSON_TYPE_NAME = 'vessel'
-    IDFIELD='vessel_id'
-
-    def __init__(self, rowobj):
-        super().__init__(rowobj)
-        # when we last changed progress to a new value
-        self.igt_last_update = rowobj['igt_last_update']
-        # instantiate the state machine with last known state
-        if isinstance(rowobj.get('state'), VesselMachine):
-            self.state = rowobj['state']
-        elif rowobj.get('state'):
-            # convert string ID to initialized mm
-            self.state = VesselMachine()
-            self.state.current_state_value = rowobj['state']
-        else:
-            self.state = VesselMachine()
-        # optional: mission id
-        self.mission_uuid = rowobj.get('mission_uuid')
-
-    def as_db_row(self):
-        return {
-            'igt_last_update': self.igt_last_update,
-            'state': self.state.configuration_values[0], # TODO This returns 'prelaunch'; does not update with latest state change
-            'mission_uuid': self.mission_uuid,
-        } | super().as_db_row()
-
-    @classmethod
-    def get_example_row(cls):
-        return {
-            'igt_last_update': 1.0,
-            'state': 'prelaunch',
-            'mission_uuid': str(uuid4()),
-        } | super().get_example_row()
+    @property
+    def node_end(self):
+        return self.node_start + self.node_burn_time

@@ -188,29 +188,12 @@ def matcher_delete(matcher_uuid):
     matcher.delete()
     return ('', 200)
 
-@app.route("/vessel/<vessel_id>", methods=["GET"])
-def vessel_get(vessel_id):
-    vessel = Vessel.find_one(uuid=vessel_id)
-    if not vessel:
-        return ('', 404)
-    return vessel.as_json_dict()
-
-@app.route("/vessel/<vessel_id>", methods=["PUT"])
-def vessel_put(vessel_id):
-    vessel = vessel.find_one(uuid=vessel_id)
-    if not vessel:
-        return ('', 404)
-    for fn in ['igt_last_update', 'state', 'mission_uuid']:
-        if fn in request.json:
-            setattr(vessel, fn, request.json[fn])
-    vessel.save()
-    return ('', 200)
-
-@app.route("/vessel/<matcher_uuid>", methods=["DELETE"])
-def vessel_delete(vessel_id):
-    vessel = Vessel.find_one(uuid=vessel_id)
-    vessel.delete()
-    return ('', 200)
+@app.route("/vessellog/<vessel_id>", methods=["GET"])
+def vessel_log_get(vessel_id):
+    return [
+        log.as_json_dict()
+        for log in VesselLog.by_vessel(vessel_id)
+    ]
 
 @app.route("/mission")
 def mission_list():

@@ -190,8 +190,27 @@ def test_VesselMachine():
     assert vm.configuration_values[0] == 'launch'
     # valid transition accepted
     vm.advance(_update('test', 'Kerbin', situation='ORBITING'))
-    assert vm.configuration_values[0] == 'home_orbit'
-
+    assert vm.configuration_values[0] == 'orbit'
+    # start a burn
+    vm.advance(_update(
+        'test',
+        'Kerbin',
+        in_game_time=timedelta(seconds=100.0),
+        situation='ORBITING',
+        node_start=15000.0,
+        node_magnitude=3000.0,
+        node_burn_time=600.0))
+    # too early
+    assert vm.configuration_values[0] == 'orbit'
+    vm.advance(_update(
+        'test',
+        'Kerbin',
+        in_game_time=timedelta(seconds=14990.0),
+        situation='ORBITING',
+        node_start=15000.0,
+        node_magnitude=3000.0,
+        node_burn_time=600.0))
+    assert vm.configuration_values[0] == 'burn'
 
 @fixture
 def matcher_setup():
@@ -283,42 +302,13 @@ def test_Update_get_latest(app_ctx):
     assert actual.in_game_time == 8.1
 
 
-def test_Vessel_saveload(app_ctx):
-    '''
-    ensure Vessel data survives a save+load cycle
-    '''
-    vid = str(uuid4())
-    mid = str(uuid4())
-    v = models.Vessel({
-        'vessel_id': vid, 'igt_last_update': 100, 'mission_uuid': mid})
-    assert v.state.configuration_values[0] == 'prelaunch'
-    v.save()
-
-    v = models.Vessel.get(vid)
-    assert v.state.configuration_values[0] == 'prelaunch'
-    assert v.id_field_value() == vid
-    assert v.mission_uuid == mid
-    assert v.igt_last_update == 100.0
-
-    v.state.advance(
-        _update('test', 'Kerbin', in_game_time=timedelta(seconds=1.5), situation='FLYING'))
-    assert v.state.configuration_values[0] == 'launch'
-    v.save()
-
-    v = models.Vessel.get(vid)
-    assert 'launch' == v.state.configuration_values[0]
-    assert v.id_field_value() == vid
-    assert v.mission_uuid == mid
-    # abstraction leak: the state machine doesn't update the Vessel, only VesselProgress
-    assert v.igt_last_update == 100
-
 def test_Update_put_latest(app_ctx):
     '''
     cover Update.put_latest, which has 3 main side effects:
 
     1. write Update, which is always replaced
     2. write Vessel, if the vessel is new
-    3. write VesselProgress if the state machine advances
+    3. write VesselLog if the state machine advances
 
     There's also some small associations to verify: 
     - Vessel links to Mission when Update is matched by a Matcher
@@ -326,10 +316,9 @@ def test_Update_put_latest(app_ctx):
     - Vessel's 'igt_last_update' gets bumped with Update's time
     '''
     for modeltype in [
-            models.Vessel,
             models.Matcher,
             models.Update, 
-            models.VesselProgress,
+            models.VesselLog,
             models.Mission]:
         modeltype.delete_all()
 
@@ -339,43 +328,39 @@ def test_Update_put_latest(app_ctx):
         'Kerbin',
         in_game_time=timedelta(seconds=5),
         vessel_id=vid1,
-        situation='prelaunch'))
+        situation=models.Situation.PRELAUNCH))
     models.Update.put_latest(_update_vals(
         'v2',
         'Kerbin',
         in_game_time=timedelta(seconds=4),
         vessel_id=vid2,
-        situation='flying'))
+        situation=models.Situation.FLYING))
 
-    assert 2 == models.Vessel.count()
-    assert 1 == models.Vessel.count(uuid=vid1)
-    v1 = models.Vessel.find_one(uuid=vid1)
-    assert not v1.mission_uuid
-    assert 5.0 == v1.igt_last_update
-    assert 1 == models.VesselProgress.count(vessel_id=vid1)
-    vp = models.VesselProgress.find_one(vessel_id=vid1)
-    assert 'prelaunch' == vp.progress
-    assert 5.0 == vp.in_game_time
-    vp = models.VesselProgress.find_one(vessel_id=vid2)
-    assert 'flying' == vp.progress
-    assert 4.0 == vp.in_game_time
+    assert 2 == models.VesselLog.count()
+    vl = models.VesselLog.find_one(vessel_id=vid1)
+    assert models.VesselMachine.prelaunch.id == vl.progress
+    assert 5.0 == vl.in_game_time
+    assert not vl.mission_uuid
+    assert 1 == len(list(models.VesselLog.by_vessel(vid1, vl.in_game_time)))
+
+    vl = models.VesselLog.find_one(vessel_id=vid2)
+    assert models.VesselMachine.edl.id == vl.progress
+    assert 4.0 == vl.in_game_time
+    assert not vl.mission_uuid
+    assert 1 == len(list(models.VesselLog.by_vessel(vid2, vl.in_game_time)))
     
-
     # one vessel row, updated time
     models.Update.put_latest(_update_vals(
         'v1',
         'Kerbin',
         in_game_time=timedelta(seconds=6),
         vessel_id=vid1,
-        situation='prelaunch'))
-    assert 1 == models.Vessel.count(uuid=vid1)
-    v1 = models.Vessel.find_one(uuid=vid1)
-    # vessel's update time gets bumped
-    assert 6.0 == v1.igt_last_update
-    # ... but vesselprogress's doesn't
-    vp = models.VesselProgress.find_one(vessel_id=vid1)
-    assert 'prelaunch' == vp.progress
-    assert 5.0 == vp.in_game_time
+        situation=models.Situation.PRELAUNCH))
+    assert 1 == models.VesselLog.count(vessel_id=vid1)
+    vl = models.VesselLog.find_one(vessel_id=vid1)
+    # time didn't get updated; it's older 
+    assert 5.0 == vl.in_game_time
+    assert models.VesselMachine.prelaunch.id == vl.progress
 
     # add a Mission and a Matcher
     mid1, mid2 = str(uuid4()), str(uuid4())
@@ -401,17 +386,61 @@ def test_Update_put_latest(app_ctx):
         'priority': 10,
     }).save()
 
+    # new row is added becasue of mission association
     models.Update.put_latest(_update_vals(
         'v1',
         'Kerbin',
         in_game_time=timedelta(seconds=7),
-        vessel_id=vid1))
-    assert 1 == models.Vessel.count(uuid=vid1)
-    v1 = models.Vessel.find_one(uuid=vid1)
-    assert 7.0 == v1.igt_last_update
-    assert mid1 == v1.mission_uuid
+        mission_uuid=mid1,
+        vessel_id=vid1,
+        situation=models.Situation.PRELAUNCH))
+    assert 2 == models.VesselLog.count(vessel_id=vid1)
+    vl = models.VesselLog.most_recent(vid1, 7.0)
+    assert 7.0 == vl.in_game_time
+    assert mid1 == vl.mission_uuid
+    assert models.VesselMachine.prelaunch.id == vl.progress
 
-@mark.xfail
-def test_Update_put_latest_igt_revert(app_ctx):
-    raise NotImplementedError
+    # another update should not create a row
+    models.Update.put_latest(_update_vals(
+        'v1',
+        'Kerbin',
+        in_game_time=timedelta(seconds=8),
+        mission_uuid=mid1,
+        vessel_id=vid1,
+        situation=models.Situation.PRELAUNCH))
+    assert 2 == models.VesselLog.count(vessel_id=vid1)
+    vl = models.VesselLog.most_recent(vid1, 8.0)
+    assert 7.0 == vl.in_game_time
+    assert mid1 == vl.mission_uuid
+    assert models.VesselMachine.prelaunch.id == vl.progress
+    
+    # change situation to create a new row
+    models.Update.put_latest(_update_vals(
+        'v1',
+        'Kerbin',
+        in_game_time=timedelta(seconds=9),
+        mission_uuid=mid1,
+        vessel_id=vid1,
+        situation=models.Situation.FLYING))
+    assert 3 == models.VesselLog.count(vessel_id=vid1)
+    vl = models.VesselLog.most_recent(vid1, 9.0)
+    assert 9.0 == vl.in_game_time
+    assert mid1 == vl.mission_uuid
+    # new machine state
+    assert models.VesselMachine.launch.id == vl.progress
 
+    # revert IGT to a time between updates; should restore last state
+    models.Update.put_latest(_update_vals(
+        'v1',
+        'Kerbin',
+        in_game_time=timedelta(seconds=8.5),
+        mission_uuid=mid1,
+        vessel_id=vid1,
+        situation=models.Situation.PRELAUNCH))
+    # count decreased by one
+    assert 2 == models.VesselLog.count(vessel_id=vid1)
+    vl = models.VesselLog.most_recent(vid1, 8.5)
+    # we've backed up to the update for t=7
+    assert 7.0 == vl.in_game_time
+    assert mid1 == vl.mission_uuid
+    assert models.VesselMachine.prelaunch.id == vl.progress

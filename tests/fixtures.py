@@ -17,10 +17,9 @@ def get_app_and_fresh_db():
         # ensure that the Matchers query can run
         # bc dataset creates tables at runtime
         for modeltype in [
-                models.Vessel,
                 models.Matcher,
                 models.Update, 
-                models.VesselProgress,
+                models.VesselLog,
                 models.Mission]:
             modeltype.create_table()
         
