@@ -11,6 +11,7 @@ from loguru import logger
 import tomllib
 import werkzeug.exceptions
 
+from admin import admin_help, help_map
 from models import *
 
 class Display(StrEnum):
@@ -20,6 +21,12 @@ class Display(StrEnum):
     LAUNCH = 'launch'
 
 app = Flask(__name__)
+
+@app.shell_context_processor
+def admin_shell():
+    admin_help()
+    return help_map.funcs
+
 
 def _apply_conf(flask_app):
     '''

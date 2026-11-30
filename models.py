@@ -2,7 +2,7 @@ import dataset
 from loguru import logger
 from statemachine import StateChart, State
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
-from sqlite3 import PrepareProtocol
+from sqlite3 import PrepareProtocol #, register_adapter
 
 from flask import current_app, g
 
@@ -121,13 +121,27 @@ class KTimestamp:
 
         self.time is always float after
         '''
+        if isinstance(time, KTimestamp):
+            self.time = time.time
+            return
+
         if time is None:
             raise ValueError('expected int or float, None provided')
         if isinstance(time, str):
-            time = self.parse(time)
+            # dataset has an annoying behavior where it reads back 
+            # strings of numbers, e.g. '1.0'
+            try:
+                time = float(time)
+            except ValueError:
+                # try again as a date string, e.g. 'Y1D001'
+                time = self.parse(time)
         elif not isinstance(time, (float, int)):
             raise ValueError(f'unexpected type: {type(time)}')
         self.time = float(time)
+
+    def __repr__(self):
+        return '<' + self.__class__.__module__ + '.' + \
+            self.__class__.__name__ + f'({self.time:0.0f})>'
 
     def as_datetime(self, separator=' '):
         timeparts = KTimeParts(self.time)
@@ -162,13 +176,20 @@ class KTimestamp:
     def timeparts(self):
         return KTimeParts(self.time)
 
+    def __add__(self, other):
+        other = KTimestamp(other)
+        return self - (-other.time)
+
     def __sub__(self, other):
+        other = KTimestamp(other)
         return KTimestamp(self.time - other.time)
 
     def __eq__(self, other):
+        other = KTimestamp(other)
         return self.time == other.time
 
     def __lt__(self, other):
+        other = KTimestamp(other)
         return self.time < other.time
 
     def as_interval(self, separator=' '):
@@ -188,6 +209,12 @@ class KTimestamp:
         '''
         if protocol is PrepareProtocol:
             return self.time
+
+#     @classmethod
+#     def adapt(cls, ts):
+#         return ts.time
+
+# register_adapter(KTimestamp, KTimestamp.adapt)
 
 class IDFieldMeta(type):
     '''
@@ -528,7 +555,7 @@ class VesselLog(Model):
             raise ValueError('missing some required args')
         super().__init__(row_obj)
         self.vessel_id = row_obj['vessel_id']
-        self.in_game_time = row_obj['in_game_time']
+        self.in_game_time = KTimestamp(row_obj['in_game_time'])
         self.progress = row_obj['progress']
         self.mission_uuid = uuid_or_none(row_obj.get('mission_uuid'))
 
@@ -550,11 +577,11 @@ class VesselLog(Model):
                 'progress': 'prelaunch',
                 'in_game_time': 1.0,
                 'mission_uuid': str(uuid4()),
-            }, ['uuid'])
+            }, [cls.id_field_name()])
         table.delete()
 
     @classmethod
-    def record(cls, vessel_id, in_game_time, progress, mission_uuid=None):
+    def insert(cls, vessel_id, in_game_time, progress, mission_uuid=None):
         '''
         associate mission and progress at igt. all args are required.
 
@@ -563,23 +590,25 @@ class VesselLog(Model):
         if any(not i for i in [vessel_id, in_game_time, progress]):
             raise ValueError(f'invalid args: {vessel_id}, {in_game_time}, {progress}')
 
-        mission_kwargs = {'mission_uuid': mission_uuid} if \
-            mission_uuid else {}
-        if cls.find_one(
-                vessel_id=vessel_id,
-                progress=progress,
-                in_game_time={'<=': in_game_time},
-                _none_if_missing=True,
-                **mission_kwargs):
-            # this transition has a duplicate at the same or earlier time
-            # we don't need to add a new row
-            return
+        # mission_kwargs = {'mission_uuid': mission_uuid} if \
+        #     mission_uuid else {}
+        # # found = cls.find_one(
+        #     vessel_id=vessel_id,
+        #     progress=progress,
+        #     in_game_time={'<=': in_game_time},
+        #     _none_if_missing=True,
+        #     **mission_kwargs)
+        # if found:
+        #     # this transition has a duplicate at the same or earlier time
+        #     # we don't need to add a new row
+        #     return
 
-        get_db()[cls.TABLENAME].upsert({
+        logger.warning('adding vessel log') #TODO remove
+        get_db()[cls.TABLENAME].insert({
                 cls.id_field_name(): str(uuid4()),
                 'vessel_id': vessel_id,
                 'progress': progress,
-                'in_game_time': in_game_time,
+                'in_game_time': KTimestamp(in_game_time).time,
                 'mission_uuid': mission_uuid,
             }, [cls.id_field_name()])
 
@@ -590,7 +619,7 @@ class VesselLog(Model):
         '''
         return cls.iter_all(
             vessel_id=vessel_id,
-            in_game_time={'<=': in_game_time},
+            in_game_time={'<=': KTimestamp(in_game_time).time},
             order_by=['-in_game_time'])
 
     @classmethod
@@ -600,22 +629,9 @@ class VesselLog(Model):
         '''
         return cls.find_one(
             vessel_id=vessel_id,
-            in_game_time={'<=': in_game_time},
+            in_game_time={'<=': KTimestamp(in_game_time).time},
             _none_if_missing=True,
             order_by=['-in_game_time'])
-
-    @classmethod
-    def mission_uuid(cls, vessel_id):
-        '''
-        return most recent mission ID mapped to this vessel
-        '''
-        try:
-            vp = cls.find_one(
-                vessel_id=vessel_id,
-                in_game_time={'<=': in_game_time})
-            return vp.mission_uuid
-        except ValueError:
-            return None
         
 
 class VesselMachine(StateChart):
@@ -752,7 +768,7 @@ class Update(Model):
         super().__init__(row_obj)
         self.irl_time = row_obj['irl_time']
         self.game_status = GameStatus_or_none(row_obj.get('game_status'))
-        self.in_game_time = row_obj.get('in_game_time')
+        self.in_game_time = KTimestamp(row_obj.get('in_game_time'))
         self.vessel_name = string_or_none(row_obj.get('vessel_name'))
         self.vessel_id = string_or_none(row_obj.get('vessel_id'))
         self.soi_name = string_or_none(row_obj.get('soi_name'))
@@ -765,7 +781,7 @@ class Update(Model):
         self.roll = float_or_none(row_obj.get('roll'))
         self.pitch = float_or_none(row_obj.get('pitch'))
         self.heading = float_or_none(row_obj.get('heading'))
-        self.node_start = float_or_none(row_obj.get('node_start'))
+        self.node_start = KTimeStamp_or_none(row_obj.get('node_start'))
         self.node_magnitude = float_or_none(row_obj.get('node_magnitude'))
         self.node_burn_time = float_or_none(row_obj.get('node_burn_time'))
 
@@ -813,7 +829,7 @@ class Update(Model):
         db_row.update({
             'irl_time': self._irl_time,
             'game_status': self.game_status,
-            'in_game_time': self._in_game_time,
+            'in_game_time': self.in_game_time.time if self.in_game_time else None,
             'vessel_name': self.vessel_name,
             'vessel_id': self.vessel_id,
             'soi_name': self.soi_name,
@@ -826,7 +842,7 @@ class Update(Model):
             'roll': self.roll,
             'pitch': self.pitch,
             'heading': self.heading,
-            'node_start': self.node_start,
+            'node_start': self.node_start.time if self.node_start else None,
             'node_magnitude': self.node_magnitude,
             'node_burn_time': self.node_burn_time,
         })
@@ -852,25 +868,6 @@ class Update(Model):
             raise ValueError(f'expected datetime, got: {type(val)}')
         self._irl_time = val.astimezone()
 
-    @property
-    def in_game_time(self):
-        return self._in_game_time
-
-    @in_game_time.setter
-    def in_game_time(self, val):
-        '''
-        accept (float, int, None) directly, otherwise parse
-        '''
-        if isinstance(val, (float, int)):
-            self._in_game_time = val
-            return
-
-        if val is None:
-            self._in_game_time = None
-            return
-        self._in_game_time = KTimestamp.parse(val)
-
-        # self._in_game_time = datetime.fromisoformat(val)
     
     @classmethod
     def get_latest(cls):
@@ -888,42 +885,44 @@ class Update(Model):
         # this can happen if the playback reverts
         VesselLog.delete_all(
             vessel_id=update.vessel_id,
-            in_game_time={'>': update.in_game_time})
-        vessel_result = get_db().query(
-            '''SELECT
-                vessel_log.vessel_id,
-                vessel_log.mission_uuid,
-                vessel_log.in_game_time,
-                vessel_log.progress
-            FROM
-                vessel_log left join mission on
-                vessel_log.mission_uuid = mission.uuid
-            WHERE
-                vessel_log.vessel_id = :vessel_id AND
-                vessel_log.in_game_time <= :in_game_time AND
-                mission.archived = false
-            ORDER BY
-                vessel_log.in_game_time DESC
-            LIMIT 1
-            ''',
-            vessel_id=update.vessel_id,
-            in_game_time=update.in_game_time,
-        )
-        try:
-            vessel = next(iter(vessel_result))
-            orig_progress = vessel['progress']
-            mission_uuid = vessel['mission_uuid']
-        except StopIteration:
-            vessel = None
+            in_game_time={'>': update.in_game_time.time})
+        
+        # VesselLog is a const mapping table
+        # const in that we add rows instead of updating old ones
+        # each row maps to both VesselMachine via 'progress'
+        # and a Mission in 'mission_uuid'
+        # we evaluate if any changes require a new row
+        # 'should_save' is a dirty flag; mark true if we need a new row
+        # we go through blocks of tests to determine 'should_save'
+        # also produce side effects:
+        # - 'orig_progress' - value before attempting state machine change
+        # - 'orig_mission_uuid' - for detecting mission changes
+        # - 'mission_uuid' - after validating mission isn't archived
+
+        vessel = VesselLog.most_recent(update.vessel_id, update.in_game_time)
+        mission_uuid = None
+        if vessel:
+            orig_progress = vessel.progress
+            orig_mission_uuid = vessel.mission_uuid
+            if vessel.mission_uuid:
+                # implementation note:
+                # we could use custom SQL to outer join VesselLog and Mission
+                # a few attempts shows that getting the join clause right,
+                # to filter out archived missions while also allowing
+                # unassociated VesselLog rows, is hard.
+                # we eat the cost of a second SELECT.
+                m = Mission.get(vessel.mission_uuid)
+                mission_uuid = None if m.archived else vessel.mission_uuid
+        else:
             should_save = True
             orig_progress = VesselMachine.guess_state(update)
+            orig_mission_uuid = None
             logger.warning(f'previously-unseen vessel; state guessed: {orig_progress}', vessel_id=update.vessel_id)
             mission_uuid = None
-    
+            
         if not mission_uuid:
             # vessel hasn't been associated with a mission, do matcher search
             # note: match_functions excludes matchers for archived missions
-            # so this can't undo the validation above
             for matcher in Matcher.match_functions():
                 if matcher(update):
                     try:
@@ -936,8 +935,13 @@ class Update(Model):
                     logger.warning(
                         f'associating vessel with mission via {matcher}', 
                         vessel_id=update.vessel_id, 
-                        mission_uuid=getattr(vessel, 'mission_uuid', None))
+                        mission_uuid=mission_uuid)
                     break
+
+        # detect changes in mission association
+        if orig_mission_uuid != mission_uuid:
+            logger.warning(f"vessel mission {short_uuid(orig_mission_uuid)} -> {short_uuid(mission_uuid)}")
+            should_save = True
 
         with logger.contextualize(
                 mission_uuid=mission_uuid, vessel_id=update.vessel_id):
@@ -956,7 +960,7 @@ class Update(Model):
 
             if should_save:
                 # at least one change, save a new row
-                VesselLog.record(
+                VesselLog.insert(
                     update.vessel_id,
                     update.in_game_time,
                     vm.current_state_value,
@@ -970,4 +974,4 @@ class Update(Model):
 
     @property
     def node_end(self):
-        return self.node_start + self.node_burn_time
+        return KTimestamp(self.node_start + self.node_burn_time)

@@ -50,11 +50,13 @@ def print_current_time():
     if u:
         print('IGT:', KTimestamp(u.in_game_time).as_datetime(), ' | IRL:', u.irl_time.strftime('%c'))
     else:
-        print('N/A')
-
+        print('?')
 
 def time_to_current(ts):
-    return KTimestamp.as_interval(_get_current_time() - ts)
+    u = Update.get_latest()
+    if u:
+        return KTimestamp.as_interval(u.in_game_time - ts)
+    return '?'
 
 @help_map.include
 def list_missions(**filters):

@@ -96,8 +96,7 @@ def send_frame(endpoint, invoke_pdb, frame):
     '''
     response = requests.post(endpoint, json=frame)
     if not response.ok:
-        import pdb
-        pdb.set_trace()
+        print(f'\nERROR HTTP {response.status_code}: {response.text}', file=sys.stderr)
 
 def main(): 
     argp = argparse.ArgumentParser(
