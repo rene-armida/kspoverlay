@@ -182,6 +182,10 @@ def matcher_post():
     matcher.save()
     return redirect(f'/matcher/{matcher.uuid}')
 
+@app.route("/matcher/<idval>", methods=["PATCH"])
+def matcher_patch(idval):
+    return _generic_patch(Matcher, idval)
+
 @app.route("/matcher/<matcher_uuid>", methods=["GET"])
 def matcher_get(matcher_uuid):
     matcher = Matcher.find_one(uuid=matcher_uuid)
@@ -214,14 +218,37 @@ def mission_post():
 
 @app.route("/mission/<mission_uuid>", methods=["GET"])
 def mission_get(mission_uuid):
-    mission = Mission.find_one(uuid=mission_uuid)
-    if not mission:
+    try:
+        m = Mission.get(mission_uuid)
+    except ValueError:
         return ('', 404)
-    return mission.as_json_dict()
+    return m.as_json_dict()
 
-@app.route("/mission/<mission_uuid>", methods=["PUT"])
+def _generic_patch(model_type, idval):
+    try:
+        obj = model_type.get(idval)
+    except ValueError:
+        return ('', 404)
+    # do not allow changing id
+    if model_type.id_field_name() in request.json:
+        return ('disallowed field: ' + model_type.id_field_name(), 400)
+    for k, v in request.json.items():
+        setattr(obj, k, v)
+    obj.save()
+    return ('', 200)
+
+@app.route("/mission/<mission_uuid>", methods=["PATCH"])
 def mission_put(mission_uuid):
-    Mission(request.json()).save()
+    try:
+        m = Mission.get(mission_uuid)
+    except ValueError:
+        return ('', 404)
+    # do not allow changing id
+    if m.id_field_name() in request.json:
+        return ('disallowed field: ' + m.id_field_name(), 400)
+    for k, v in request.json.items():
+        setattr(m, k, v)
+    m.save()
     return ('', 200)
 
 @app.route("/mission/<mission_uuid>", methods=["DELETE"])

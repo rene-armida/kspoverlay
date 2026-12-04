@@ -8,6 +8,7 @@ from time import time
 
 from models import *
 
+LIMIT = 50
 CACHE_TIME = 1.0
 def time_cache(fn):
     '''
@@ -48,15 +49,22 @@ def admin_help():
 def print_current_time():
     u = Update.get_latest()
     if u:
-        print('IGT:', KTimestamp(u.in_game_time).as_datetime(), ' | IRL:', u.irl_time.strftime('%c'))
+        print('IGT:', KTimestamp(u.in_game_time).as_datetime(), ' | IRL: ', u.irl_time.strftime('%c'))
     else:
         print('?')
 
-def time_to_current(ts):
+def elapsed(ts):
     u = Update.get_latest()
     if u:
         return KTimestamp.as_interval(u.in_game_time - ts)
     return '?'
+
+def enum_results(modeltype, order_by, filters, limit=LIMIT):
+    '''
+    gen pairs (idx, model)
+    '''
+    return enumerate(modeltype.iter_all(
+        order_by=order_by, _limit=limit, **filters))
 
 @help_map.include
 def list_missions(**filters):
@@ -64,10 +72,33 @@ def list_missions(**filters):
     print a list of missions to stdout
     '''
     print_current_time()
-    for idx, m in enumerate(Mission.iter_all(order_by=['start'], **filters)):
+    for idx, m in enum_results(Mission, ['start'], filters):
         print(
             f"{idx+1:2n} {m.name:30} {short_uuid(m.id_field_value())} " +
-            f"{KTimestamp.as_datetime(m.start):>16} +{time_to_current(m.start)}"
+            f"{KTimestamp.as_datetime(m.start):>16} +{elapsed(m.start)}"
+        )
+
+def _print_vessel_log(idx, vessel_log):
+    m = None
+    if vessel_log.mission_uuid:
+        m = Mission.get(vessel_log.mission_uuid, _none_if_missing=True)
+    print(
+        f"{idx+1:2n} VSL:{short_uuid(vessel_log.vessel_id):14} "
+        f"{vessel_log.vessel_name:<20} "
+        f"{vessel_log.progress:<10}"
+    )
+    if m:
+        print(
+            f"   MIS:{short_uuid(vessel_log.mission_uuid):14} " +
+            f"{m.name:<20} "
+            f"{KTimestamp.as_datetime(vessel_log.in_game_time):<16} "
+            f"+{elapsed(m.start)}"
+        )
+    else:
+        print(
+            f"   MIS:?              " +
+            f"                     "
+            f"{KTimestamp.as_datetime(vessel_log.in_game_time):<16} "
         )
 
 @help_map.include
@@ -76,12 +107,99 @@ def list_vessel_logs(**filters):
     print a list of vessel logs to stdout
     '''
     print_current_time()
-    for idx, i in enumerate(VesselLog.iter_all(order_by=['-in_game_time'], **filters)):
+    for idx, i in enum_results(VesselLog, ['-in_game_time'], filters):
+        _print_vessel_log(idx, i)
+
+def short_regex(expr):
+    if not expr:
+        return '.*'
+
+    if len(expr) > 18:
+        expr = expr[:18]
+    return f"^{expr}$"
+
+@help_map.include
+def list_matchers(**filters):
+    '''
+    print a list of vessel matchers
+    '''
+    for idx, i in enum_results(Matcher, ['vessel_name', 'soi_name'], filters):
+        try:
+            mission = Mission.get(i.mission_uuid)
+            mstat = 'AR' if mission.archived else 'OK'
+        except ValueError:
+            mstat = 'XX'
+
         print(
-            f"{idx+1:2n} VSL:{short_uuid(i.vessel_id):14} MIS:{short_uuid(i.mission_uuid):14}" +
-            f"{KTimestamp.as_datetime(i.in_game_time):>16} +{time_to_current(i.in_game_time)}" + 
-            f"{i.progress:>10}"
+            f"{idx+1:2n} {short_uuid(i.id_field_value())} "
+            f"{i.priority:2n} "
+            f"{short_regex(i.vessel_name):<20} "
+            f"{short_regex(i.soi_name):<20} "
+            f"MIS:{short_uuid(i.mission_uuid)} {mstat} "
         )
+
+@help_map.include
+def clear_vessel_mission(vessel_id):
+    '''
+    remove most recent mission assignment for vehicle
+    '''
+    u = Update.get_latest()
+    if not u:
+        print("no Updates; run flight scene to collect data")
+        return
+    try:
+        vessel_id = VesselLog.short_to_long(vessel_id)
+    except ValueError:
+        pass
+    vl = VesselLog.most_recent(vessel_id, u.in_game_time)
+    if not vl:
+        print(f'no VesselLogs for {vessel_id}')
+        return
+    print("found most recent VesselLog")
+    _print_vessel_log(1, vl)
+
+    vl.mission_uuid = None
+    VesselLog.insert(
+        vl.vessel_id,
+        vl.in_game_time + .01, # just enough to win sorting
+        vl.progress,
+        vl.vessel_name
+    )
+
+@help_map.include
+def assign_vessel_mission(vessel_id, mission_uuid):
+    '''
+    duplicate the most recent VesselLog with the provided mission
+    '''
+    u = Update.get_latest()
+    if not u:
+        print("no Updates; run flight scene to collect data")
+        return
+
+    try:
+        vessel_id = VesselLog.short_to_long(vessel_id)
+    except ValueError:
+        pass
+    vl = VesselLog.most_recent(vessel_id, u.in_game_time)
+    if not vl:
+        print(f'no VesselLogs for {vessel_id}')
+        return
+
+    try:
+        mission_uuid = Mission.short_to_long(mission_uuid)
+    except ValueError:
+        pass
+    try:
+        m = Mission.get(mission_uuid)
+    except ValueError:
+        print(f"No Mission matching {mission_uuid}")
+        return
+
+    new_vl = VesselLog.insert(
+        vl.vessel_id,
+        vl.in_game_time,
+        vl.progress,
+        mission_uuid=mission_uuid)
 
 @help_map.include
 def create_tables():

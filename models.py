@@ -9,7 +9,7 @@ from flask import current_app, g
 from datetime import datetime
 from enum import StrEnum, Enum
 from itertools import chain
-from re import fullmatch
+from re import fullmatch, compile
 from sys import stderr
 from uuid import uuid4, UUID
 
@@ -24,6 +24,9 @@ STARS = ['Kerbol', 'The Sun', 'Sun', 'Tempus System Barycenter']
 BURN_MAGNITUDE_THRESHOLD = 500.0
 # switch to the burn view this many seconds in advance of a node
 BURN_START_COUNTDOWN = 30.0
+
+# detect short UUIDs
+SHORT_UUID_REGEX = compile('^([0-9a-f]{6})\\.\\.([0-9a-f]{6})$')
 
 def get_db(url=None, reset=False):
     '''
@@ -297,6 +300,34 @@ class Model(metaclass=IDFieldMeta):
         return cls.find_one(**kwargs)
 
     @classmethod
+    def short_to_long(cls, idval):
+        '''
+        expand a short ID back to a long
+        raise ValueError if we don't find exactly 1 match
+        '''
+        parts = SHORT_UUID_REGEX.match(idval)
+        if not parts:
+            raise ValueError(f"not a short UUID: {idval}")
+        sql = f'''SELECT {cls.id_field_name()}
+            FROM {cls.TABLENAME}
+            WHERE {cls.id_field_name()} like '{parts[1]}%'
+            AND {cls.id_field_name()} like '%{parts[2]}' '''
+        db = get_db()
+        result = db.query(sql)
+        try:
+            long_id = next(result)[cls.id_field_name()]
+        except StopIteration:
+            raise ValueError(f"no VesselLogs matching: {idval}")
+        try:
+            next(result)
+        except StopIteration:
+            # exactly 1 result found
+            return long_id
+
+        # no exception, means more than one result was found
+        raise ValueError(f"more than one match for {idval}")
+
+    @classmethod
     def find_one(cls, _none_if_missing=False, **kwargs):
         db = get_db()
         found = db[cls.TABLENAME].find_one(**kwargs)
@@ -558,6 +589,7 @@ class VesselLog(Model):
         self.in_game_time = KTimestamp(row_obj['in_game_time'])
         self.progress = row_obj['progress']
         self.mission_uuid = uuid_or_none(row_obj.get('mission_uuid'))
+        self.vessel_name = row_obj['vessel_name']
 
     def save(self):
         '''
@@ -577,11 +609,33 @@ class VesselLog(Model):
                 'progress': 'prelaunch',
                 'in_game_time': 1.0,
                 'mission_uuid': str(uuid4()),
+                'vessel_name': 'abcd',
             }, [cls.id_field_name()])
         table.delete()
 
     @classmethod
-    def insert(cls, vessel_id, in_game_time, progress, mission_uuid=None):
+    def short_to_long(cls, short_uuid):
+        '''
+        some extra work for the mapping table version
+        '''
+        with get_db() as tx:
+            results = tx.query(f'''SELECT DISTINCT vessel_id
+                FROM vessel_log 
+                WHERE vessel_id LIKE '{short_uuid[:6]}%' ''')
+            try:
+                first = next(results)
+            except StopIteration:
+                raise ValueError(f"no matches for {short_uuid}")
+
+            try:
+                next(results)
+                raise ValueError(f"more than one result for {short_uuid}")
+            except StopIteration:
+                pass
+            return first['vessel_id']
+
+    @classmethod
+    def insert(cls, vessel_id, in_game_time, progress, vessel_name, mission_uuid=None):
         '''
         associate mission and progress at igt. all args are required.
 
@@ -603,13 +657,13 @@ class VesselLog(Model):
         #     # we don't need to add a new row
         #     return
 
-        logger.warning('adding vessel log') #TODO remove
         get_db()[cls.TABLENAME].insert({
                 cls.id_field_name(): str(uuid4()),
                 'vessel_id': vessel_id,
                 'progress': progress,
                 'in_game_time': KTimestamp(in_game_time).time,
                 'mission_uuid': mission_uuid,
+                'vessel_name': vessel_name,
             }, [cls.id_field_name()])
 
     @classmethod
@@ -674,13 +728,15 @@ class VesselMachine(StateChart):
     # listeners = [MissionTransitionListener]
     
     def up_or_down(self, update=None, **kwargs):
+        # FIXME: SUB_ORBITAL applies early when a transfer
+        # goes dirctly into atmo, might not be a problem
         return update.situation in [Situation.FLYING, Situation.SUB_ORBITAL]
 
     def in_orbit(self, update=None, **kwargs):
-        return update.situation == Situation.ORBITING
+        return update.situation in [Situation.ORBITING, Situation.ESCAPING]
 
     def on_surface(self, update=None, **kwargs):
-        return update.situation in [Situation.LANDED, Situation.DOCKED]
+        return update.situation in [Situation.LANDED, Situation.DOCKED, Situation.SPLASHED]
 
     def start_burn(self, update=None, **kwargs):
         return (
@@ -964,6 +1020,7 @@ class Update(Model):
                     update.vessel_id,
                     update.in_game_time,
                     vm.current_state_value,
+                    update.vessel_name,
                     mission_uuid=mission_uuid)
         update.save()
         return bool(mission_uuid)
