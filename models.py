@@ -21,7 +21,7 @@ HOMEWORLDS = ['Kerbin', 'Rhode', 'Lua']
 STARS = ['Kerbol', 'The Sun', 'Sun', 'Tempus System Barycenter']
 
 # burns must be at least this many m/s large to warrant a display change
-BURN_MAGNITUDE_THRESHOLD = 500.0
+BURN_MAGNITUDE_THRESHOLD = 150.0
 # switch to the burn view this many seconds in advance of a node
 BURN_START_COUNTDOWN = 30.0
 
@@ -402,7 +402,7 @@ class Mission(Model):
             self.steps = []
         if isinstance(self.steps, str):
             self.steps = self.steps.split(';')
-        self.cur_step = int_or_none(row_obj.get('cur_step', 0))
+        self.cur_step = row_obj.get('cur_step', 0)
         self.archived = row_obj.get('archived', False)
 
     def __repr__(self):
@@ -415,18 +415,17 @@ class Mission(Model):
 
     @start.setter
     def start(self, val):
+        # TODO Remove, already storing KTimestamp
         self._start = KTimestamp(val)
 
     def as_db_row(self):
-        db_row = super().as_db_row()
-        db_row.update({
+        return super().as_db_row() | {
             'start': self._start.time, # stored as a number
             'name': self.name,
             'steps': ';'.join(self.steps),
             'cur_step': self.cur_step,
             'archived': bool(self.archived),
-        })
-        return db_row
+        }
 
     def as_json_dict(self):
         vals = super().as_json_dict()
@@ -439,13 +438,29 @@ class Mission(Model):
 
     @classmethod
     def get_example_row(cls):
-        return {
+        return super().get_example_row() | {
             'start': 1,
             'name': 'm',
             'steps': 's1;s2',
             'cur_step': 0,
             'archived': False,
-        } | super().get_example_row()
+        }
+
+    @property
+    def prev_step_text(self):
+        if self.cur_step == 0:
+            return ''
+        return self.steps[self.cur_step - 1]
+
+    @property
+    def cur_step_text(self):
+        return self.steps[self.cur_step]
+    
+    @property
+    def next_step_text(self):
+        if self.cur_step >= len(self.steps) - 1:
+            return ''
+        return self.steps[self.cur_step + 1]
 
 class MatchFunction:
     '''
@@ -743,6 +758,7 @@ class VesselMachine(StateChart):
             update.situation == Situation.ORBITING and 
             update.has_node and
             update.node_magnitude > BURN_MAGNITUDE_THRESHOLD and
+            # fixme: this waits too long, starts like 3s before burn start time. maybe it has to do with burn length and midpoint?
             update.in_game_time > update.node_start - BURN_START_COUNTDOWN and
             update.in_game_time < update.node_end)
 

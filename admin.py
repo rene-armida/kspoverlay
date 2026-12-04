@@ -6,6 +6,8 @@ from datetime import datetime
 from inspect import signature
 from time import time
 
+from loguru import logger
+
 from models import *
 
 LIMIT = 50
@@ -73,10 +75,22 @@ def list_missions(**filters):
     '''
     print_current_time()
     for idx, m in enum_results(Mission, ['start'], filters):
-        print(
-            f"{idx+1:2n} {m.name:30} {short_uuid(m.id_field_value())} " +
-            f"{KTimestamp.as_datetime(m.start):>16} +{elapsed(m.start)}"
-        )
+        _print_mission(idx, m)
+
+
+def _print_mission(idx, mission):
+    mstat = 'AR' if mission.archived else 'OK'
+    print(
+        f"{idx+1:2n} {mission.name:30} "
+        f"{short_uuid(mission.id_field_value())} "
+        f"{KTimestamp.as_datetime(mission.start):>16} "
+        f"+{elapsed(mission.start)} {mstat}"
+    )
+    print(
+        f"   {mission.prev_step_text:<15} >>"
+        f" {mission.cur_step_text:<15} >>"
+        f" {mission.next_step_text:<15}"
+    )
 
 def _print_vessel_log(idx, vessel_log):
     m = None
@@ -200,6 +214,67 @@ def assign_vessel_mission(vessel_id, mission_uuid):
         vl.in_game_time,
         vl.progress,
         mission_uuid=mission_uuid)
+
+@help_map.include
+def assign_mission_step(mission_uuid, step):
+    '''
+    assign cur_step to a mission
+    supports relative increments (+1, -1) and absolute (4)
+    assumes this applies to the mission of the most recent vessel
+    '''
+    u = Update.get_latest()
+    if not u:
+        print("no Update data, run the flight mode")
+        return
+    vl = VesselLog.most_recent(u.vessel_id, u.in_game_time)
+    if not vl:
+        print("no matching VesselLog data")
+        return
+    if not vl.mission_uuid:
+        print("VesselLog isn't matched to a Mission; see Matchers")
+        return
+    try:
+        m = Mission.get(vl.mission_uuid)
+    except ValueError:
+        print(f"could not find mission with id {vl.mission_uuid}")
+        return
+
+    if m.archived:
+        print(f"Mission with id {vl.mission_uuid} is archived")
+        return
+
+    orig_step = m.cur_step
+    if isinstance(step, str):
+        # requesting relative adjustment?
+        if step.startswith('+'):
+            step = orig_step + int(step[1:])
+        elif step.startswith('-'):
+            step = orig_step - int(step[1:])
+        else:
+            print(f"unexpected input: {step}")
+            return
+    else:
+        try:
+            step = int(step)
+        except:
+            print(f"not a valid step value: {step}")
+            return
+
+    print("found VesselLog")
+    _print_vessel_log(1, vl)
+
+    now = datetime.now().astimezone()
+    diff = (now - u.irl_time).seconds
+    if diff > 10.0:
+        print(f"most recent Update is {diff}s old; that looks suspicious")
+        return
+
+    logger.warning(
+        f"updating mission {m.id_field_value()} step {orig_step} -> {step}")
+    m.cur_step = step
+    m.save()
+    print("success")
+    _print_mission(1, m)
 
 @help_map.include
 def create_tables():
