@@ -8,6 +8,7 @@ from flask import current_app, g
 
 from datetime import datetime
 from enum import StrEnum, Enum
+from functools import total_ordering
 from itertools import chain
 from re import fullmatch, compile
 from sys import stderr
@@ -20,10 +21,10 @@ RHODE_MEAN_ALT = 13338.2 * 1000 * 1000
 HOMEWORLDS = ['Kerbin', 'Rhode', 'Lua']
 STARS = ['Kerbol', 'The Sun', 'Sun', 'Tempus System Barycenter']
 
-# burns must be at least this many m/s large to warrant a display change
-BURN_MAGNITUDE_THRESHOLD = 150.0
-# switch to the burn view this many seconds in advance of a node
-BURN_START_COUNTDOWN = 30.0
+# burns must be at least this long, in secs, to change display
+BURN_MINIMUM = 20.0
+# switch view this many seconds before start of burn
+BURN_START_COUNTDOWN = 10.0
 
 # detect short UUIDs
 SHORT_UUID_REGEX = compile('^([0-9a-f]{6})\\.\\.([0-9a-f]{6})$')
@@ -116,6 +117,7 @@ class KTimeParts:
 
         self.second = leftover % 60
 
+@total_ordering
 class KTimestamp:
     def __init__(self, time):
         '''
@@ -739,6 +741,11 @@ class VesselMachine(StateChart):
         | burn.to(orbit, cond="end_burn")
     )
 
+    # TODO allow launch->burn->launch,
+    # launch->burn->orbit, and edl->burn->edl
+    # these happen during corrections and landing inclination changes
+    # right now these will just not show the burn display, that's ok
+
     # listeners
     # listeners = [MissionTransitionListener]
     
@@ -755,17 +762,15 @@ class VesselMachine(StateChart):
 
     def start_burn(self, update=None, **kwargs):
         return (
-            update.situation == Situation.ORBITING and 
             update.has_node and
-            update.node_magnitude > BURN_MAGNITUDE_THRESHOLD and
-            # fixme: this waits too long, starts like 3s before burn start time. maybe it has to do with burn length and midpoint?
-            update.in_game_time > update.node_time - BURN_START_COUNTDOWN and
+            update.node_duration > BURN_MINIMUM and
+            update.in_game_time >= update.node_start - BURN_START_COUNTDOWN and
             update.in_game_time < update.node_end)
 
     def end_burn(self, update=None, **kwargs):
         return (
             not update.has_node or
-            update.in_game_time < update.node_time - BURN_START_COUNTDOWN)
+            update.in_game_time < update.node_start - BURN_START_COUNTDOWN)
 
     @classmethod
     def guess_state(cls, update):
@@ -1046,5 +1051,16 @@ class Update(Model):
         return all([self.node_time, self.node_magnitude, self.node_duration])
 
     @property
+    def node_start(self):
+        '''
+        node midpoint offset by half the burn duration
+        '''
+        return KTimestamp(self.node_time - (self.node_duration / 2))
+
+    @property
     def node_end(self):
-        return KTimestamp(self.node_time + self.node_duration)
+        '''
+        same as node_start, but the other end.
+        node_end - node_start should be node_duration
+        '''
+        return KTimestamp(self.node_time + (self.node_duration / 2))

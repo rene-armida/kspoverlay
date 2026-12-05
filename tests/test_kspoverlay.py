@@ -47,7 +47,7 @@ def test_mission_list(app_ctx):
 			"name": "m2",
 			"start": 25.0,
 			"url": f"/mission/{m2.uuid}",
-			'cur_step': None,
+			'cur_step': 0,
 			'archived': False,
 			'steps': [],
 		}

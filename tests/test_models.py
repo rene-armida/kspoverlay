@@ -44,6 +44,15 @@ def test_KTimestamp_add(app_ctx):
     t2 = models.KTimestamp(100) + 40
     assert t2.time == 140
 
+def test_KTimestamp_total_ordering(app_ctx):
+    '''
+    exercise generated comparisons like >=
+    '''
+    small, large = models.KTimestamp(3), models.KTimestamp(5)
+    assert large >= small
+    assert small <= large
+
+
 @mark.parametrize(
     "test_input,expected",
     [
@@ -162,7 +171,7 @@ def test_Mission_as_json_dict(app_ctx):
         'name': 'M1',
         'start': 123.0,
         'archived': False,
-        'cur_step': None,
+        'cur_step': 0,
         'steps': [],
     } == actual
 
