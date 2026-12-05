@@ -14,19 +14,12 @@ import werkzeug.exceptions
 from admin import admin_help, help_map
 from models import *
 
-class Display(StrEnum):
-    STANDBY = 'standby'
-    FLIGHT = 'flight'
-    PRELAUNCH = 'prelaunch'
-    LAUNCH = 'launch'
-
 app = Flask(__name__)
 
 @app.shell_context_processor
 def admin_shell():
     admin_help()
     return help_map.funcs
-
 
 def _apply_conf(flask_app):
     '''
@@ -86,6 +79,7 @@ def format_log(record):
     fmt += "\n{exception}"
     return fmt
 
+# TODO: add log rotation to request log; maybe zip up older logs
 logger.add(get_app_log(), format=format_log)
 
 # avoid db concurrency errors
@@ -158,16 +152,17 @@ def standby():
 
 @app.route("/overlay/flight")
 def flight():
-    args = {
-        'ut': 14322,
-        'clock': 'run',
-        'missions': {
-            'name': "Lond III",
-            'priority': 10,
-            'last_update': 12355,
-            'start': 2031,
-        }
-    }
+    args = {}
+    # args = {
+    #     'ut': 14322,
+    #     'clock': 'run',
+    #     'missions': {
+    #         'name': "Lond III",
+    #         'priority': 10,
+    #         'last_update': 12355,
+    #         'start': 2031,
+    #     }
+    # }
     if 'scale' in request.args:
         args['scale'] = request.args['scale']
     return render_template('flight.html', **args)
@@ -288,44 +283,55 @@ def update_post():
                 msg += f". {exc.__cause__}"
             return (msg, 400)
 
+def _get_latest_data():
+    '''
+    return (display, Update, VesselLog, Mission)
+    gathers all latest associated info and infers display mode
+    '''
+    update = Update.get_latest()
+    if not update:
+        return Display.Standby, None, None, None
+
+    try:
+        vessel = update.get_VesselLog()
+    except ValueError:
+        return Display.Standby, update, None, None
+
+    if vessel:
+        try:
+            mission = vessel.get_Mission()
+        except ValueError:
+            mission = None
+
+    if vessel.progress == VesselMachine.prelaunch.id:
+        display = Display.PRELAUNCH
+    elif vessel.progress == VesselMachine.orbit.id:
+        display = Display.FLIGHT
+    elif vessel.progress == VesselMachine.launch.id:
+        display = Display.LAUNCH
+    elif vessel.progress == VesselMachine.edl.id:
+        display = Display.EDL
+    elif vessel.progress == VesselMachine.burn.id:
+        display = Display.BURN
+    else:
+        display = Display.STANDBY
+
+    return display, update, vessel, mission
 
 @app.route("/_display")
 def get_display_latest():
-    return Response(Display.STANDBY, content_type="text/plain")
+    display, update, vessel, mission = _get_latest_data()
+    return Response(display, content_type="text/plain")
 
 @app.route("/update/_latest")
 def get_update_latest():
     '''
     Vue app in OBS overlay is asking for latest info
     '''
-    # get latest Update and associated Vessel + Mission
-    update = Update.get_latest()
-    if not update:
-        return {
-            'display': Display.STANDBY,
-            'irlTime': datetime.now().strftime('%c'),
-        }
-
-    try:
-        vessel = Vessel.find_one(uuid=update.vessel_id)
-    except ValueError:
-        vessel = None
+    display, update, vessel, mission = _get_latest_data()
     
-    # TODO: capture mission_uuid in Update
-    #try:
-     #   mission = Mission.find_one(mission_uuid=update.mission_uuid)
-    # except ValueError:
-    #     mission = None
-    
-    # TODO when the display value changes, we need to send an HTTP
-    # request to the OBS plugin. It'd be better to have the plugin
-    # poll us, since it knows its own state (we have to record it otherwise)
-
-    return {
-        "display": vessel.progress.to_display(),
-        "missionName": "hello", # mission.name
-        'irlTime': datetime.now().strftime('%c'),
-        'gameStatus': None, # TODO: this is for pause state, retain?
-        'inGameTime': update.in_game_time.as_datetime(),
-        'missionElapsedTime': (update.in_game_time - mission.in_game_time).as_interval() if mission else None
+    return update.as_json_dict() | {
+        "display": display,
+        "mission_name": mission.name if mission else None,
+        'mission_elapsed_time': (update.in_game_time - mission.start).as_interval() if mission else None,
     }

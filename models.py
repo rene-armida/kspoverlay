@@ -456,7 +456,9 @@ class Mission(Model):
 
     @property
     def cur_step_text(self):
-        return self.steps[self.cur_step]
+        if self.steps:
+            return self.steps[self.cur_step]
+        return ''
     
     @property
     def next_step_text(self):
@@ -703,7 +705,23 @@ class VesselLog(Model):
             in_game_time={'<=': KTimestamp(in_game_time).time},
             _none_if_missing=True,
             order_by=['-in_game_time'])
+
+    def get_Mission(self):
+        '''
+        try to return associated Mission object
+        '''
+        if not self.mission_uuid:
+            return None
+        return Mission.get(self.mission_uuid)
+
         
+class Display(StrEnum):
+    STANDBY = 'standby'
+    FLIGHT = 'flight'
+    PRELAUNCH = 'prelaunch'
+    LAUNCH = 'launch'
+    EDL = 'edl'
+    BURN = 'burn'
 
 class VesselMachine(StateChart):
     '''
@@ -804,29 +822,6 @@ class Situation(StrEnum):
     ESCAPING = 'ESCAPING'
     DOCKED = 'DOCKED'
 
-class Display(StrEnum):
-    '''
-    what view is the front-end showing?
-    '''
-    NODATA = 'nodata' # startup, don't know what to show yet
-    FLIGHT = 'flight' # generic flight, show chrono + mission
-    FLIGHT_PAUSE = 'flightPause' # ESC menu active, hide it
-    LAUNCH = 'launch' # small game + charts
-    LAUNCH_PAUSE = 'launchPause' # ESC menu active during launch
-
-class GameStatus(StrEnum):
-    # TODO: still necessary?
-    FLIGHT = 'flight'
-    PAUSED_FLIGHT = 'paused-flight'
-    SPACE_CENTER = 'space-center'
-    VAB = 'vehicle-assembly'
-    SPH = 'spaceplane-hangar'
-    MISSION_CONTROL = 'mission-control'
-    ADMINISTRATION = 'administration'
-    TRACKING_STATION = 'tracking-station'
-    ASTRONAUT_COMPLEX = 'astronaut-complex'
-    RESEARCH_DEVELOPMENT = 'research-development'
-
 class Update(Model):
     '''
     Ephemeral data sent from the game with latest info on the scene.
@@ -924,6 +919,14 @@ class Update(Model):
             'node_duration': self.node_duration,
         })
         return db_row
+
+    def as_json_dict(self):
+        '''
+        add some fields to help the front-end
+        '''
+        return super().as_json_dict() | {
+            'in_game_time_text': self.in_game_time.as_datetime() if self.in_game_time else None,
+        }
 
     @property
     def irl_time(self):
@@ -1064,3 +1067,10 @@ class Update(Model):
         node_end - node_start should be node_duration
         '''
         return KTimestamp(self.node_time + (self.node_duration / 2))
+
+    def get_VesselLog(self):
+        '''
+        try to return associated VesselLog object
+        '''
+        return VesselLog.most_recent(self.vessel_id, self.in_game_time)
+

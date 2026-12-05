@@ -18,15 +18,18 @@
 		<div id="main">
 				<!-- one id'd block per display mode -->
 
-				<!-- "nodata" display mode -->
-				<div id="nodataDisplay" v-if="display == 'nodata'">
+				<!-- "standby" display mode -->
+				<div id="standbyDisplay" v-if="updateData.display == 'standby'">
 					<p class="top overlaybox">receiving...</p>
 				</div>
 
-				<!-- "launching" display mode -->
-				<div id="launchingDisplay" v-if="display == 'launching'">
-					<!-- no content - wait for the "launch" display -->
-					<p class="bottom overlaybox">launching soon...</p>
+				<!-- "prelaunch" display mode -->
+				<div id="prelaunchDisplay" v-if="updateData.display == 'prelaunch'">
+					<div class="overlaybox" id="missionInfo">
+						<h1>{{updateData.mission_name}}</h1>
+						<chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
+						<h2>{{computed.launchLocation}}</h2>
+					</div>
 				</div>
 
 				<!-- "launch" display mode -->
@@ -42,7 +45,7 @@
 	        <div id="missionInfoTriangle"></div>
 	        <div id="missionInfo">
 	            <h1 id="vesselName">{{ missionName }}</h1>
-	            <chrono :met="missionElapsedTime" :igt="currentTime"></chrono>
+	            <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time"></chrono>
 	            <div id="stageArrow">
 	                <div class="arrow"></div>
 	                <div class="rhombus" id="activeStage"></div>
