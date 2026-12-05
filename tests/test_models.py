@@ -199,18 +199,18 @@ def _update(vessel_name, soi_name, **kwargs):
 
 def test_VesselMachine():
     vm = models.VesselMachine()
-    assert vm.configuration_values[0] == 'prelaunch'
+    assert vm.current_state_value == 'prelaunch'
     vm.advance(_update('test', 'Kerbin', situation='FLYING'))
-    assert vm.configuration_values[0] == 'launch'
+    assert vm.current_state_value == 'launch'
     # second update succeeds and doesn't change anything
     vm.advance(_update('test', 'Kerbin', situation='FLYING'))
-    assert vm.configuration_values[0] == 'launch'
+    assert vm.current_state_value == 'launch'
     # invalid transition is ignored
     vm.advance(_update('test', 'Eeloo', situation='LANDED'))
-    assert vm.configuration_values[0] == 'launch'
+    assert vm.current_state_value == 'launch'
     # valid transition accepted
     vm.advance(_update('test', 'Kerbin', situation='ORBITING'))
-    assert vm.configuration_values[0] == 'orbit'
+    assert vm.current_state_value == 'orbit'
     # start a burn
     node_time = 15000.0
     node_duration = 600.0
@@ -223,7 +223,7 @@ def test_VesselMachine():
         node_magnitude=3000.0,
         node_duration=node_duration))
     # too early
-    assert vm.configuration_values[0] == 'orbit'
+    assert vm.current_state_value == 'orbit'
     # just outside of half burn + padding time
     ts = node_time - (node_duration/2) - models.BURN_START_COUNTDOWN - 1
     vm.advance(_update(
@@ -234,7 +234,7 @@ def test_VesselMachine():
         node_time=node_time,
         node_magnitude=3000.0,
         node_duration=node_duration))
-    assert vm.configuration_values[0] == 'orbit'
+    assert vm.current_state_value == 'orbit'
     # just inside
     ts = node_time - (node_duration/2) - models.BURN_START_COUNTDOWN + 1
     vm.advance(_update(
@@ -245,7 +245,7 @@ def test_VesselMachine():
         node_time=node_time,
         node_magnitude=3000.0,
         node_duration=node_duration))
-    assert vm.configuration_values[0] == 'burn'
+    assert vm.current_state_value == 'burn'
     # inside the padding on the other end of the burn
     ts = node_time + (node_duration/2) + 5
     vm.advance(_update(
@@ -256,7 +256,7 @@ def test_VesselMachine():
         node_time=node_time,
         node_magnitude=3000.0,
         node_duration=node_duration))
-    assert vm.configuration_values[0] == 'burn'
+    assert vm.current_state_value == 'burn'
 
     # copy the state machine, let's test two endings
     vm2 = deepcopy(vm)
@@ -268,7 +268,7 @@ def test_VesselMachine():
         'Kerbin',
         in_game_time=timedelta(seconds=ts),
         situation='ORBITING'))
-    assert vm.configuration_values[0] == 'orbit'
+    assert vm.current_state_value == 'orbit'
 
     # ending 2: future node is outside start window
     vm2.advance(_update(
@@ -279,7 +279,7 @@ def test_VesselMachine():
         node_time=ts + 100000.0,
         node_magnitude=3000.0,
         node_duration=node_duration))
-    assert vm.configuration_values[0] == 'orbit'    
+    assert vm.current_state_value == 'orbit'    
 
 @fixture
 def matcher_setup():
