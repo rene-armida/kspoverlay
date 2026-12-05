@@ -5,6 +5,7 @@ from pytest import fixture, mark
 
 import kspoverlay
 
+from copy import deepcopy
 from datetime import datetime, UTC, timedelta
 from time import time
 from uuid import UUID, uuid4
@@ -211,25 +212,74 @@ def test_VesselMachine():
     vm.advance(_update('test', 'Kerbin', situation='ORBITING'))
     assert vm.configuration_values[0] == 'orbit'
     # start a burn
+    node_time = 15000.0
+    node_duration = 600.0
     vm.advance(_update(
         'test',
         'Kerbin',
         in_game_time=timedelta(seconds=100.0),
         situation='ORBITING',
-        node_time=15000.0,
+        node_time=node_time,
         node_magnitude=3000.0,
-        node_duration=600.0))
+        node_duration=node_duration))
     # too early
     assert vm.configuration_values[0] == 'orbit'
+    # just outside of half burn + padding time
+    ts = node_time - (node_duration/2) - models.BURN_START_COUNTDOWN - 1
     vm.advance(_update(
         'test',
         'Kerbin',
-        in_game_time=timedelta(seconds=14990.0),
+        in_game_time=timedelta(seconds=ts),
         situation='ORBITING',
-        node_time=15000.0,
+        node_time=node_time,
         node_magnitude=3000.0,
-        node_duration=600.0))
+        node_duration=node_duration))
+    assert vm.configuration_values[0] == 'orbit'
+    # just inside
+    ts = node_time - (node_duration/2) - models.BURN_START_COUNTDOWN + 1
+    vm.advance(_update(
+        'test',
+        'Kerbin',
+        in_game_time=timedelta(seconds=ts),
+        situation='ORBITING',
+        node_time=node_time,
+        node_magnitude=3000.0,
+        node_duration=node_duration))
     assert vm.configuration_values[0] == 'burn'
+    # inside the padding on the other end of the burn
+    ts = node_time + (node_duration/2) + 5
+    vm.advance(_update(
+        'test',
+        'Kerbin',
+        in_game_time=timedelta(seconds=ts),
+        situation='ORBITING',
+        node_time=node_time,
+        node_magnitude=3000.0,
+        node_duration=node_duration))
+    assert vm.configuration_values[0] == 'burn'
+
+    # copy the state machine, let's test two endings
+    vm2 = deepcopy(vm)
+
+    # ending 1: node is cleared, no future nodes
+    ts = node_time + (node_duration/2) + models.BURN_START_COUNTDOWN + 1
+    vm.advance(_update(
+        'test',
+        'Kerbin',
+        in_game_time=timedelta(seconds=ts),
+        situation='ORBITING'))
+    assert vm.configuration_values[0] == 'orbit'
+
+    # ending 2: future node is outside start window
+    vm2.advance(_update(
+        'test',
+        'Kerbin',
+        in_game_time=timedelta(seconds=ts),
+        situation='ORBITING',
+        node_time=ts + 100000.0,
+        node_magnitude=3000.0,
+        node_duration=node_duration))
+    assert vm.configuration_values[0] == 'orbit'    
 
 @fixture
 def matcher_setup():
