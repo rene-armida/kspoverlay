@@ -759,13 +759,13 @@ class VesselMachine(StateChart):
             update.has_node and
             update.node_magnitude > BURN_MAGNITUDE_THRESHOLD and
             # fixme: this waits too long, starts like 3s before burn start time. maybe it has to do with burn length and midpoint?
-            update.in_game_time > update.node_start - BURN_START_COUNTDOWN and
+            update.in_game_time > update.node_time - BURN_START_COUNTDOWN and
             update.in_game_time < update.node_end)
 
     def end_burn(self, update=None, **kwargs):
         return (
             not update.has_node or
-            update.in_game_time < update.node_start - BURN_START_COUNTDOWN)
+            update.in_game_time < update.node_time - BURN_START_COUNTDOWN)
 
     @classmethod
     def guess_state(cls, update):
@@ -853,9 +853,9 @@ class Update(Model):
         self.roll = float_or_none(row_obj.get('roll'))
         self.pitch = float_or_none(row_obj.get('pitch'))
         self.heading = float_or_none(row_obj.get('heading'))
-        self.node_start = KTimeStamp_or_none(row_obj.get('node_start'))
+        self.node_time = KTimeStamp_or_none(row_obj.get('node_time'))
         self.node_magnitude = float_or_none(row_obj.get('node_magnitude'))
-        self.node_burn_time = float_or_none(row_obj.get('node_burn_time'))
+        self.node_duration = float_or_none(row_obj.get('node_duration'))
 
     @classmethod
     def get_example_row(cls):
@@ -875,9 +875,9 @@ class Update(Model):
             'roll': 1.0,
             'pitch': 1.0,
             'heading': 1.0,
-            'node_start': 1.0,
+            'node_time': 1.0,
             'node_magnitude': 1.0,
-            'node_burn_time': 1.0,
+            'node_duration': 1.0,
         } | super().get_example_row()
 
     def __lt__(self, other):
@@ -914,9 +914,9 @@ class Update(Model):
             'roll': self.roll,
             'pitch': self.pitch,
             'heading': self.heading,
-            'node_start': self.node_start.time if self.node_start else None,
+            'node_time': self.node_time.time if self.node_time else None,
             'node_magnitude': self.node_magnitude,
-            'node_burn_time': self.node_burn_time,
+            'node_duration': self.node_duration,
         })
         return db_row
 
@@ -1043,8 +1043,8 @@ class Update(Model):
 
     @property
     def has_node(self):
-        return all([self.node_start, self.node_magnitude, self.node_burn_time])
+        return all([self.node_time, self.node_magnitude, self.node_duration])
 
     @property
     def node_end(self):
-        return KTimestamp(self.node_start + self.node_burn_time)
+        return KTimestamp(self.node_time + self.node_duration)

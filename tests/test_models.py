@@ -207,9 +207,9 @@ def test_VesselMachine():
         'Kerbin',
         in_game_time=timedelta(seconds=100.0),
         situation='ORBITING',
-        node_start=15000.0,
+        node_time=15000.0,
         node_magnitude=3000.0,
-        node_burn_time=600.0))
+        node_duration=600.0))
     # too early
     assert vm.configuration_values[0] == 'orbit'
     vm.advance(_update(
@@ -217,9 +217,9 @@ def test_VesselMachine():
         'Kerbin',
         in_game_time=timedelta(seconds=14990.0),
         situation='ORBITING',
-        node_start=15000.0,
+        node_time=15000.0,
         node_magnitude=3000.0,
-        node_burn_time=600.0))
+        node_duration=600.0))
     assert vm.configuration_values[0] == 'burn'
 
 @fixture
