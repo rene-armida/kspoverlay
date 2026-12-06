@@ -25,7 +25,7 @@
 
 				<!-- "prelaunch" display mode -->
 				<div id="prelaunchDisplay" v-if="updateData.display == 'prelaunch'">
-					<div class="overlaybox" id="missionInfo">
+					<div id="missionInfo">
 						<h1>{{updateData.mission_name}}</h1>
 						<chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
 						<h2>{{computed.launchLocation}}</h2>

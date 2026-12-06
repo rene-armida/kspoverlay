@@ -14,6 +14,8 @@ import werkzeug.exceptions
 from admin import admin_help, help_map
 from models import *
 
+# TODO prevent macos sleep
+
 app = Flask(__name__)
 
 @app.shell_context_processor

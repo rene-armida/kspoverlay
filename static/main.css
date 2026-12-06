@@ -97,11 +97,27 @@ body {
 	display: none;
 }
 
-#prelaunchDisplay #missionInfo {
-	height: auto;
-	right: 25px;
+#prelaunchDisplay {
+	right: 2px;
 	top: 400px;
-	left: auto;
+	position: absolute;
+}
+
+
+#missionInfo {
+	text-align: right;
+	padding: 20px 15px;
+	border-radius: 4px;
+	border: 2px solid var(--fieldcontrast);
+	background: var(--fieldhi);
+}
+
+#missionET {
+	color: var(--stage-cur-color);
+}
+
+#missionInfo #chrono span {
+	padding-left: 15px;
 }
 
 #flightDisplay #missionInfo {
@@ -119,7 +135,11 @@ body {
 #missionInfo h1 {
 	border-radius: 4px;
 	font-weight: 800;
-	font-size: 24px;
+	font-size: 30px;
+	margin: 0;
+}
+
+#missionInfo h2 {
 	margin: 0;
 }
  
