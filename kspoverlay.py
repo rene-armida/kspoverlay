@@ -317,6 +317,7 @@ def _get_latest_data():
     if vessel.progress == VesselMachine.prelaunch.id:
         display = Display.PRELAUNCH
     elif vessel.progress == VesselMachine.orbit.id:
+        # TODO: rename VesselMachine's state to "flight" to match
         display = Display.FLIGHT
     elif vessel.progress == VesselMachine.launch.id:
         display = Display.LAUNCH
