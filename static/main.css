@@ -7,6 +7,7 @@
 	--stage-cur-color: yellow;
 	--stage-next-color: paleturquoise;
 	--transparency-key: darkgreen;
+	--logo-size: 250px;
 }
 
 .arrow {
@@ -76,15 +77,14 @@ body {
 }
 
 #logo {
-	background-image: url("/static/rsa-logo.png");
-	background-position: 15px 5px;
-	background-size: 150px 150px;
+	background-image: url("/static/urhsa-logo.png");
+	background-size: var(--logo-size) var(--logo-size);
 	background-repeat: no-repeat;
-	width: 150px;
-	height: 150px;
+	width: var(--logo-size);
+	height: var(--logo-size);
 	position: absolute;
-	left: 1162px;
-	top: -10px;
+	right: 47px;
+	bottom: 112px;
 }
 
 #missionInfoTriangle {
