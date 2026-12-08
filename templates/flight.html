@@ -28,15 +28,12 @@
           <div id="missionInfo">
             <h1>{{updateData.mission_name}}</h1>
             <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
-            <h2>{{computed.launchLocation}}</h2>
+            <h2>{{launchLocation}}</h2>
           </div>
         </div>
 
         <!-- "launch" display mode -->
         <div id="launchDisplay" v-if="updateData.display == 'launch'">
-          <div id="logo"></div>
-          <div id="chartSm"></div>
-          <div id="chartLg"></div>
         </div>
 
         <!-- "flight" display mode -->
@@ -44,16 +41,16 @@
           <div id="logo"></div>
           <div id="missionInfoTriangle"></div>
           <div id="missionInfo">
-              <h1 id="vesselName">{{ missionName }}</h1>
-              <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time"></chrono>
+              <h1 id="vesselName">{{ updateData.mission_name }}</h1>
+              <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
               <div id="stageArrow">
                   <div class="arrow"></div>
                   <div class="rhombus" id="activeStage"></div>
               </div>
               <ol id="missionStage">
-                  <li id="prevStage">{{ prevStage }}</li>
-                  <li id="curStage">{{ currentStage }}</li>
-                  <li id="nextStage">{{ nextStage }}</li>
+                  <li id="prevStage">{{ prevStep }}</li>
+                  <li id="curStage">{{ curStep }}</li>
+                  <li id="nextStage">{{ nextStep }}</li>
               </ol>
           </div>
           <!-- 

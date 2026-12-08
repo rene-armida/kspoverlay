@@ -42,6 +42,14 @@ const _launchLocation = function (updateData) {
     }
 }
 
+const _relStep = function (updateData, relIdx) {
+    if( ! updateData.steps ) {
+        return '';
+    }
+    let reqIdx = Math.max( 0, Math.min( updateData.cur_step + relIdx, updateData.steps.length - 1));
+    return updateData.steps[relIdx];
+}
+
 function mountApp() {
     const refreshIntervalMs = 1000;
 
@@ -49,7 +57,10 @@ function mountApp() {
         data() {
             return {
                 updateData: {},
-                computed: {},
+                launchLocation: '',
+                prevStep: '',
+                curStep: '',
+                nextStep: ''
             }
         },
         methods: {
@@ -57,13 +68,13 @@ function mountApp() {
                 try {
                     const resp = await fetch("/update/_latest");
                     this.updateData = (await resp.json());
-                    this.computed = {
-                        launchLocation: _launchLocation(this.updateData),
-                    }
                 } catch (error) {
                     console.log('Error! Could not reach the backend');
                 }
-
+                this.launchLocation = _launchLocation(this.updateData);
+                this.prevStep = _relStep(this.updateData, -1);
+                this.curStep = _relStep(this.updateData, 0);
+                this.nextStep = _relStep(this.updateData, 1);
             }
         },
         mounted() {

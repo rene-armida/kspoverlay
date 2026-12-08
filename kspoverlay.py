@@ -346,7 +346,10 @@ def get_update_latest():
         return ('no update data', 404)
     
     return update.as_json_dict() | {
+        # add in stuff frontend needs
         "display": display,
         "mission_name": mission.name if mission else None,
         'mission_elapsed_time': (update.in_game_time - mission.start).as_interval() if mission else None,
+        "steps": mission.steps,
+        "cur_step": mission.cur_step,
     }
