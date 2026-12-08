@@ -839,7 +839,6 @@ class Update(Model):
         '''
         super().__init__(row_obj)
         self.irl_time = row_obj['irl_time']
-        self.game_status = GameStatus_or_none(row_obj.get('game_status'))
         self.in_game_time = KTimestamp(row_obj.get('in_game_time'))
         self.vessel_name = string_or_none(row_obj.get('vessel_name'))
         self.vessel_id = string_or_none(row_obj.get('vessel_id'))
@@ -861,7 +860,6 @@ class Update(Model):
     def get_example_row(cls):
         return {
             'irl_time': datetime.now().astimezone(),
-            'game_status': GameStatus.FLIGHT,
             'in_game_time': 1.0,
             'vessel_name': 'v',
             'vessel_id': str(uuid4()),
@@ -900,7 +898,6 @@ class Update(Model):
         db_row = super().as_db_row()
         db_row.update({
             'irl_time': self._irl_time,
-            'game_status': self.game_status,
             'in_game_time': self.in_game_time.time if self.in_game_time else None,
             'vessel_name': self.vessel_name,
             'vessel_id': self.vessel_id,

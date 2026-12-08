@@ -301,12 +301,12 @@ def _get_latest_data():
     '''
     update = Update.get_latest()
     if not update:
-        return Display.Standby, None, None, None
+        return Display.STANDBY, None, None, None
 
     try:
         vessel = update.get_VesselLog()
     except ValueError:
-        return Display.Standby, update, None, None
+        return Display.STANDBY, update, None, None
 
     if vessel:
         try:
@@ -340,6 +340,9 @@ def get_update_latest():
     Vue app in OBS overlay is asking for latest info
     '''
     display, update, vessel, mission = _get_latest_data()
+
+    if not update:
+        return ('no update data', 404)
     
     return update.as_json_dict() | {
         "display": display,
