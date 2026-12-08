@@ -19,7 +19,18 @@ app = Flask(__name__)
 @app.shell_context_processor
 def admin_shell():
     admin_help()
-    return help_map.funcs
+    return help_map.funcs | {
+        'close_db': close_db,
+        'Display': Display,
+        'KTimestamp': KTimestamp,
+        'get_db': get_db,
+        'Matcher': Matcher,
+        'Mission': Mission,
+        'Situation': Situation,
+        'Update': Update,
+        'VesselLog': VesselLog,
+        'VesselMachine': VesselMachine
+    }
 
 def _apply_conf(flask_app):
     '''

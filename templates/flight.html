@@ -2,67 +2,86 @@
 
 {% block body %}
   {% raw %}
-		<script type="importmap">
-		{
-		  "imports": {
-		    "vue": "https://unpkg.com/vue@3/dist/vue.esm-browser.js"
-		  }
-		}
-		</script>
+    <script type="importmap">
+    {
+      "imports": {
+        "vue": "https://unpkg.com/vue@3/dist/vue.esm-browser.js"
+      }
+    }
+    </script>
 
-	  <script type="module">
-	  	import mounts from "/static/main.js";
-	  	mounts.mountApp();
-	  </script>
+    <script type="module">
+      import mounts from "/static/main.js";
+      mounts.mountApp();
+    </script>
 
-		<div id="main">
-				<!-- one id'd block per display mode -->
+    <div id="main">
+        <!-- one id'd block per display mode -->
 
-				<!-- "standby" display mode -->
-				<div id="standbyDisplay" v-if="updateData.display == 'standby'">
-					<p class="top overlaybox">receiving...</p>
-				</div>
+        <!-- "standby" display mode -->
+        <div id="standbyDisplay" v-if="updateData.display == 'standby'">
+          <p class="top overlaybox">receiving...</p>
+        </div>
 
-				<!-- "prelaunch" display mode -->
-				<div id="prelaunchDisplay" v-if="updateData.display == 'prelaunch'">
-					<div id="missionInfo">
-						<h1>{{updateData.mission_name}}</h1>
-						<chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
-						<h2>{{computed.launchLocation}}</h2>
-					</div>
-				</div>
+        <!-- "prelaunch" display mode -->
+        <div id="prelaunchDisplay" v-if="updateData.display == 'prelaunch'">
+          <div id="missionInfo">
+            <h1>{{updateData.mission_name}}</h1>
+            <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
+            <h2>{{computed.launchLocation}}</h2>
+          </div>
+        </div>
 
-				<!-- "launch" display mode -->
-				<div id="launchDisplay" v-if="display == 'launch'">
-					<div id="logo"></div>
-	        <div id="chartSm"></div>
-	        <div id="chartLg"></div>
-				</div>
+        <!-- "launch" display mode -->
+        <div id="launchDisplay" v-if="updateData.display == 'launch'">
+          <div id="logo"></div>
+          <div id="chartSm"></div>
+          <div id="chartLg"></div>
+        </div>
 
-				<!-- "flight" display mode -->
-				<div id="flightDisplay" v-if="display == 'flight'">
-	        <div id="logo"></div>
-	        <div id="missionInfoTriangle"></div>
-	        <div id="missionInfo">
-	            <h1 id="vesselName">{{ missionName }}</h1>
-	            <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time"></chrono>
-	            <div id="stageArrow">
-	                <div class="arrow"></div>
-	                <div class="rhombus" id="activeStage"></div>
-	            </div>
-	            <ol id="missionStage">
-	                <li id="prevStage">{{ prevStage }}</li>
-	                <li id="curStage">{{ currentStage }}</li>
-	                <li id="nextStage">{{ nextStage }}</li>
-	            </ol>
-	        </div>
-	        <!-- 
-	        <div id="camTriangle"></div>
-	        <div id="camFrame">
-	            <img src="/static/cam-placeholder.png"/>
-	        </div>
-	      	-->
-	      </div>
+        <!-- "flight" display mode -->
+        <div id="flightDisplay" v-if="updateData.display == 'flight'">
+          <div id="logo"></div>
+          <div id="missionInfoTriangle"></div>
+          <div id="missionInfo">
+              <h1 id="vesselName">{{ missionName }}</h1>
+              <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time"></chrono>
+              <div id="stageArrow">
+                  <div class="arrow"></div>
+                  <div class="rhombus" id="activeStage"></div>
+              </div>
+              <ol id="missionStage">
+                  <li id="prevStage">{{ prevStage }}</li>
+                  <li id="curStage">{{ currentStage }}</li>
+                  <li id="nextStage">{{ nextStage }}</li>
+              </ol>
+          </div>
+          <!-- 
+          <div id="camTriangle"></div>
+          <div id="camFrame">
+              <img src="/static/cam-placeholder.png"/>
+          </div>
+          -->
+        </div>
     </div>
+
+    <script>
+      // dev integration for sim
+      // send with params like: http://192.168.0.117:8000/overlay/flight?scale=.7&bg=flight-dark.png
+      let params = new URLSearchParams(document.location.search);
+      let bg = params.get("bg");
+      let newAttrCss = "transform-origin: top left; ";
+      const mainDiv = document.getElementById("main");
+      if(bg) { 
+        newAttrCss += "background-image: url(\"/static/" + bg + "\"); ";
+        // mainDiv.style.backgroundImage = "/static/" + bg;
+      }
+      let scale = params.get("scale");
+      if(scale) {
+        newAttrCss += "transform: scale(" + scale + ");"
+        // mainDiv.style.transform = scale;
+      }
+      mainDiv.setAttribute("style", newAttrCss);
+    </script>
   {% endraw %}
 {% endblock %}
