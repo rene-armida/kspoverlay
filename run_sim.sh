@@ -50,3 +50,5 @@ python playback/playback.py -e "${SERVER}/update" "${PLAYBACK_LOG}"
 
 kill "$BACKEND_PID"
 rm "$TMPDB" "$REQLOG" "$APPLOG" "$CONF"
+
+echo "sim complete"
