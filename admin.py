@@ -216,7 +216,7 @@ def assign_vessel_mission(vessel_id, mission_uuid):
         mission_uuid=mission_uuid)
 
 @help_map.include
-def assign_mission_step(mission_uuid, step):
+def assign_mission_step(mission_uuid, step, _safe=True):
     '''
     assign cur_step to a mission
     supports relative increments (+1, -1) and absolute (4)
@@ -263,14 +263,15 @@ def assign_mission_step(mission_uuid, step):
     print("found VesselLog")
     _print_vessel_log(1, vl)
 
-    now = datetime.now().astimezone()
-    diff = (now - u.irl_time).seconds
-    if diff > 10.0:
-        print(f"most recent Update is {diff}s old; that looks suspicious")
-        return
+    if _safe:
+        now = datetime.now().astimezone()
+        diff = (now - u.irl_time).seconds
+        if diff > 10.0:
+            print(f"most recent Update is {diff}s old; that looks suspicious")
+            return
 
     logger.warning(
-        f"updating mission {m.id_field_value()} step {orig_step} -> {step}")
+        f"admin updating mission {m.id_field_value()} step {orig_step} -> {step}")
     m.cur_step = step
     m.save()
     print("success")
