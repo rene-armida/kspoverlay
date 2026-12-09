@@ -46,8 +46,8 @@ const _relStep = function (updateData, relIdx) {
     if( ! updateData.steps ) {
         return '';
     }
-    let reqIdx = Math.max( 0, Math.min( updateData.cur_step + relIdx, updateData.steps.length - 1));
-    return updateData.steps[relIdx];
+    let idx = Math.max( 0, Math.min( updateData.cur_step + relIdx, updateData.steps.length - 1));
+    return updateData.steps[idx];
 }
 
 function mountApp() {
