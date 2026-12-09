@@ -60,7 +60,8 @@ function mountApp() {
                 launchLocation: '',
                 prevStep: '',
                 curStep: '',
-                nextStep: ''
+                nextStep: '',
+                lastUpdateStep: NaN,
             }
         },
         methods: {
@@ -75,7 +76,27 @@ function mountApp() {
                 this.prevStep = _relStep(this.updateData, -1);
                 this.curStep = _relStep(this.updateData, 0);
                 this.nextStep = _relStep(this.updateData, 1);
-            }
+
+                if( this.lastUpdateStep != NaN && this.lastUpdateStep != this.updateData.cur_step ){
+                    this.setMissionStepBlink();
+                }
+                this.lastUpdateStep = this.updateData.cur_step;
+            },
+            setMissionStepBlink() {
+                let curStepLI = document.getElementById("curStage");
+                if(!curStepLI) {
+                    return;
+                }
+                curStepLI.classList.add("blinking");
+                setInterval(this.clearMissionStepBlink, 2000);
+            },
+            clearMissionStepBlink() {
+                let curStepLI = document.getElementById("curStage");
+                if(!curStepLI) {
+                    return;
+                }
+                curStepLI.classList.remove("blinking");
+            },
         },
         mounted() {
             setInterval(this.update, refreshIntervalMs);
