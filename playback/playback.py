@@ -77,7 +77,6 @@ class FrameMaker:
             end_lines.append(next_line)
         self.end_time = extract_log_timestamp(end_lines[-1])
         self.duration = (self.end_time - self.start_time).seconds
-        # print('duration:', self.duration)
         self.log_file = log_file
         
     def __iter__(self):
