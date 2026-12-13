@@ -6,10 +6,13 @@ from sqlite3 import PrepareProtocol #, register_adapter
 
 from flask import current_app, g
 
+from copy import deepcopy
 from datetime import datetime
 from enum import StrEnum, Enum
 from functools import total_ordering
 from itertools import chain
+from json import loads, dumps
+from math import ceil, trunc
 from re import fullmatch, compile
 from sys import stderr
 from uuid import uuid4, UUID
@@ -28,6 +31,24 @@ BURN_START_COUNTDOWN = 10.0
 
 # detect short UUIDs
 SHORT_UUID_REGEX = compile('^([0-9a-f]{6})\\.\\.([0-9a-f]{6})$')
+
+PROPELLANT_CODES = {
+    'LiquidFuel': 'LF',
+    'Oxidizer': 'Ox',
+    'SolidFuel': 'SF',
+}
+
+PROPELLANT_SORT = {
+    # try to put earliest-consumed propellants first
+    'SolidFuel': 1,
+    'LiquidFuel': 5,
+    'Oxidizer': 10,
+}
+
+# see https://realpython.com/python-rounding/#rounding-half-down
+def round_half_down(n, decimals=0):
+    multiplier = 10**decimals
+    return ceil(n * multiplier - 0.5) / multiplier
 
 def get_db(url=None, reset=False):
     '''
@@ -76,6 +97,16 @@ def uuid_or_none(val):
     # let exceptions propagate from validation
     uuid = UUID(val)
     return str(uuid)
+
+def json_obj_or_none(val):
+    if not val:
+        return None
+    if isinstance(val, str):
+        return loads(val)
+    if isinstance(val, (dict, list)):
+        return val
+    raise ValueError
+
 
 # custom errors
 
@@ -840,42 +871,67 @@ class Update(Model):
         super().__init__(row_obj)
         self.irl_time = row_obj['irl_time']
         self.in_game_time = KTimestamp(row_obj.get('in_game_time'))
-        self.vessel_name = string_or_none(row_obj.get('vessel_name'))
-        self.vessel_id = string_or_none(row_obj.get('vessel_id'))
+        self.scene = string_or_none(row_obj.get('scene'))
+        self.paused = bool(row_obj.get('paused'))
         self.soi_name = string_or_none(row_obj.get('soi_name'))
+        self.vessel_id = string_or_none(row_obj.get('vessel_id'))
+        self.vessel_name = string_or_none(row_obj.get('vessel_name'))
+        self.situation = Situation(row_obj.get('situation'))
+        self.last_stage_num = row_obj.get('last_stage_num')
         self.dv_last_stage = float_or_none(row_obj.get('dv_last_stage'))
+        self.total_mass = float_or_none(row_obj.get('total_mass'))
+        self.total_thrust = float_or_none(row_obj.get('total_thrust'))
+        self.acceleration = float_or_none(row_obj.get('acceleration'))
+        self.pitch = float_or_none(row_obj.get('pitch'))
+        self.roll = float_or_none(row_obj.get('roll'))
+        self.heading = float_or_none(row_obj.get('heading'))
+        self.static_pressure = float_or_none(row_obj.get('static_pressure'))
         self.altitude_sea_level = float_or_none(row_obj.get('altitude_sea_level'))
         self.altitude_terrain = float_or_none(row_obj.get('altitude_terrain'))
-        self.velocity = float_or_none(row_obj.get('velocity'))
         self.velocity_h = float_or_none(row_obj.get('velocity_h'))
         self.velocity_v = float_or_none(row_obj.get('velocity_v'))
-        self.roll = float_or_none(row_obj.get('roll'))
-        self.pitch = float_or_none(row_obj.get('pitch'))
-        self.heading = float_or_none(row_obj.get('heading'))
+        self.velocity_obt = float_or_none(row_obj.get('velocity_obt'))
+        self.velocity_srf = float_or_none(row_obj.get('velocity_srf'))
+        self.node_duration = float_or_none(row_obj.get('node_duration'))
         self.node_time = KTimeStamp_or_none(row_obj.get('node_time'))
         self.node_magnitude = float_or_none(row_obj.get('node_magnitude'))
-        self.node_duration = float_or_none(row_obj.get('node_duration'))
+        self.propellants = json_obj_or_none(row_obj['propellants'])
+        self.engines = json_obj_or_none(row_obj['engines'])
 
     @classmethod
     def get_example_row(cls):
         return {
+            # in the same order as reported by the plugin
             'irl_time': datetime.now().astimezone(),
             'in_game_time': 1.0,
-            'vessel_name': 'v',
-            'vessel_id': str(uuid4()),
+            'scene': 'FLIGHT',
+            'paused': False,
             'soi_name': 's',
+            'vessel_id': str(uuid4()),
+            'vessel_name': 'v',
+            'situation': Situation.ORBITING,
+            'last_stage_num': 2,
             'dv_last_stage': 1.0,
+            "total_mass": 12.204,
+            "total_thrust": 250,
+            "acceleration": 20.485,
+            'pitch': 1.0,
+            'roll': 1.0,
+            'heading': 1.0,
+            'static_pressure': 0,
             'altitude_sea_level': 1.0,
             'altitude_terrain': 1.0,
-            'velocity': 1.0,
-            'velocity_h': 1.0,
-            'velocity_v': 1.0,
-            'roll': 1.0,
-            'pitch': 1.0,
-            'heading': 1.0,
+            "velocity_h": 2695.458,
+            "velocity_v": 72.133,
+            "velocity_obt": 2901.523,
+            "velocity_srf": 2696.423,
+            'node_duration': 1.0,
             'node_time': 1.0,
             'node_magnitude': 1.0,
-            'node_duration': 1.0,
+            'propellants': '{"propellants": [{"name": "LiquidFuel", "mass": 0.027, "capacity": 3.6}, {"name": "Oxidizer"\
+, "mass": 0.033, "capacity": 4.4}], "engines": [{"name": "RE-L10 \"Poodle\" Liquid Fuel Engine", "thr\
+ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "Oxidizer"]}]}',
+            "engines": '[{"name": "RE-L10 \"Poodle\" Liquid Fuel Engine", "thrust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "Oxidizer"]}]',
         } | super().get_example_row()
 
     def __lt__(self, other):
@@ -899,21 +955,32 @@ class Update(Model):
         db_row.update({
             'irl_time': self._irl_time,
             'in_game_time': self.in_game_time.time if self.in_game_time else None,
-            'vessel_name': self.vessel_name,
-            'vessel_id': self.vessel_id,
+            'scene': self.scene,
+            'paused': self.paused,
             'soi_name': self.soi_name,
+            'vessel_id': self.vessel_id,
+            'vessel_name': self.vessel_name,
+            'situation': self.situation,
+            'last_stage_num': self.last_stage_num,
             'dv_last_stage': self.dv_last_stage,
+            'total_mass': self.total_mass,
+            'total_thrust': self.total_thrust,
+            'acceleration': self.acceleration,
+            'pitch': self.pitch,
+            'roll': self.roll,
+            'heading': self.heading,
+            'static_pressure': self.static_pressure,
             'altitude_sea_level': self.altitude_sea_level,
             'altitude_terrain': self.altitude_terrain,
-            'velocity': self.velocity,
             'velocity_h': self.velocity_h,
             'velocity_v': self.velocity_v,
-            'roll': self.roll,
-            'pitch': self.pitch,
-            'heading': self.heading,
+            'velocity_obt': self.velocity_obt,
+            'velocity_srf': self.velocity_srf,
+            'node_duration': self.node_duration,
             'node_time': self.node_time.time if self.node_time else None,
             'node_magnitude': self.node_magnitude,
-            'node_duration': self.node_duration,
+            'propellants': dumps(self.propellants) if self.propellants else None,
+            'engines': dumps(self.engines) if self.engines else None,
         })
         return db_row
 
@@ -922,8 +989,49 @@ class Update(Model):
         add some fields to help the front-end
         '''
         return super().as_json_dict() | {
+            'propellants': self.propellants,
+            'engines': self._engines_display(),
+            'propellants': self._propellants_display(),
             'in_game_time_text': self.in_game_time.as_datetime() if self.in_game_time else None,
         }
+
+    def _engines_display(self):
+        '''
+        annotated engines info
+        '''
+        retval = []
+        # sort by thrust
+        for engine in sorted(self.engines, key=lambda x: x["thrust"], reverse=True):
+            ename = engine["name"]
+            if '"' in ename:
+                # cutoff everything after second quotes
+                ename = ename[:ename.index('"', ename.index('"')+1)+1]
+            retval.append(deepcopy(engine))
+            retval[-1]['name'] = ename
+
+            retval[-1]['propellants'] = [
+                PROPELLANT_CODES[prop_name] for prop_name 
+                in retval[-1]['propellants']]
+        return retval
+
+    def _propellants_display(self):
+        '''
+        annotated propellant info
+        '''
+        retval = []
+        # try to put earliest-consumed propellants first
+        for propellant in sorted(self.propellants, key=lambda x: PROPELLANT_SORT[x["name"]]):
+            annotated = deepcopy(propellant)
+
+            pname = PROPELLANT_CODES[propellant["name"]]
+            annotated['name'] = pname
+
+            annotated['fill'] = trunc(round_half_down(annotated['mass'] / annotated['capacity'], decimals=3) * 10**2)
+
+            annotated['mass_short'] = round_half_down(annotated['mass'], decimals=1)
+
+            retval.append(annotated)
+        return retval
 
     @property
     def irl_time(self):

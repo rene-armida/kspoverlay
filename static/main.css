@@ -87,6 +87,7 @@ body {
 	bottom: 112px;
 }
 
+/*
 #missionInfoTriangle {
 	width: 0;
 	height: 0;
@@ -95,7 +96,7 @@ body {
 	left: 1324px;
 	position: absolute;
 	display: none;
-}
+} */
 
 #prelaunchDisplay {
 	right: 2px;
@@ -114,6 +115,20 @@ body {
 	background: var(--fieldhi);
 }
 
+#burn {
+	position: absolute;
+	left: 120px;
+	top: -20px;
+	height: 800px;
+	width: 340px;
+	border-radius: 20px;
+	border: 6px solid var(--overlay-bg-color);
+	padding: 15px;
+	background-color: var(--overlay-bg-color);
+
+	font-size: 20px;
+}
+
 #missionET {
 	color: var(--stage-cur-color);
 }
@@ -122,9 +137,9 @@ body {
 	padding-left: 15px;
 }
 
-#flightDisplay #missionInfo {
+#flightDisplay #missionInfo, #burnDisplay #missionInfo {
 	position: absolute;
-	left: 1355px;
+	right: 280px; /* between resources pop-out and right set of KER readouts */
 	top: -20px;
 	width: 300px;
 	height: 155px;
@@ -255,4 +270,76 @@ body {
   100% {
     opacity: 0;
   }
+}
+
+.readouts {
+	font-size: 20px;
+}
+
+.readouts th {
+	font-weight: normal;
+	padding-right: 8px;
+	color: var(--stage-prev-color);
+	text-align: right;
+}
+
+.readouts td {
+	text-align: left;
+}
+
+#engines {
+	float: left;
+	list-style-type: none;
+	padding-left: 0;
+	width: 150px;
+}
+
+#engines p {
+	margin: 7px 0;
+}
+
+#propellants {
+	float: right;
+}
+
+.prop-color-Ox {
+  background-color: deepskyblue;
+}
+
+.prop-color-LF {
+  background-color: darkorange;
+}
+
+.propellant-pill {
+  font-size: 60%;
+  /* display: inline-block;*/
+  float: right;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin: 0 2px;
+}
+
+.propellant-bar {
+  padding: 0 6px;
+  width: 40px;
+  float: right;
+}
+
+.propellant-bar * {
+	text-align: center;
+}
+
+.propellant-bar-outline {
+  width: 10px;
+  height: 300px;
+  border: 2px solid whitesmoke;
+  position: relative;
+  margin: 0 13px;
+}
+
+.propellant-bar-fill {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0px;
 }

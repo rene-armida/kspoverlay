@@ -25,6 +25,7 @@
 
         <!-- "prelaunch" display mode -->
         <div id="prelaunchDisplay" v-if="updateData.display == 'prelaunch'">
+          <!-- todo: rename to missionTitle, separate styles -->
           <div id="missionInfo">
             <h1>{{updateData.mission_name}}</h1>
             <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
@@ -39,7 +40,9 @@
         <!-- "flight" display mode -->
         <div id="flightDisplay" v-if="updateData.display == 'flight'">
           <div id="logo"></div>
-          <div id="missionInfoTriangle"></div>
+          <!-- <div id="missionInfoTriangle"></div> -->
+
+          <!-- todo: make missionInfo a component, reuse across displays -->
           <div id="missionInfo">
               <h1 id="vesselName">{{ updateData.mission_name }}</h1>
               <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
@@ -59,6 +62,68 @@
               <img src="/static/cam-placeholder.png"/>
           </div>
           -->
+        </div>
+
+        <!-- "burn" display mode -->
+        <div id="burnDisplay" v-if="updateData.display == 'burn'">
+          <div id="burn">
+            <table class="readouts">
+              <tr>
+                <th>Acceleration</th>
+                <td>{{ updateData.acceleration }} m/s</td>
+              </tr>
+              <tr>
+                <th>Total thrust</th>
+                <td>{{updateData.total_thrust }} kN</td>
+              </tr>
+              <tr>
+                <th>Total mass</th>
+                <td>{{updateData.total_mass}}t</td>
+              </tr>
+            </table>
+            <div id="thrustBreakdown">
+              <!-- horizontal divider with color-coded sections in
+                proportion to thrust by engine group -->
+            </div>
+            <div id="engine-container">
+              <ol id="engines">
+                <li v-for="engine in updateData.engines">
+                  <div :class="`propellant-pill prop-color-${eprop}`" v-for="eprop in engine.propellants">
+                    {{eprop}}
+                  </div>
+                  <p>
+                    {{engine.name}} x{{engine.qtyActive}}
+                  </p>
+                  <p>{{engine.thrust}} kN</p>
+                  <p>{{engine.isp}} sec</p>
+                </li>
+              </ol>
+              <div id="propellants">
+                <div class="propellant-bar" :id="`propellant-${propellant.name}`" v-for="propellant in updateData.propellants.slice().reverse()">
+                  <p class="propellantName">{{propellant.name}}</p>
+                  <div class="propellant-bar-outline">
+                    <div :class="`propellant-bar-fill prop-color-${propellant.name}`" :style="{ height: propellant.fill + '%' }"></div>
+                  </div>
+                  <p class="propellantMass">{{propellant.mass_short}}t</p>
+                </div>
+              </div>
+            </div>
+
+          </div>
+          <div id="logo"></div>
+          <div id="missionInfo">
+              <h1 id="vesselName">{{ updateData.mission_name }}</h1>
+              <chrono :met="updateData.mission_elapsed_time" :igt="updateData.in_game_time_text"></chrono>
+              <div id="stageArrow">
+                  <div class="arrow"></div>
+                  <div class="rhombus" id="activeStage"></div>
+              </div>
+              <ol id="missionStage">
+                  <li id="prevStage">{{ prevStep }}</li>
+                  <li id="curStage">{{ curStep }}</li>
+                  <li id="nextStage">{{ nextStep }}</li>
+              </ol>
+          </div>
         </div>
     </div>
 

@@ -8,7 +8,7 @@ const Display = Object.freeze({
     Prelaunch: 'prelaunch',
     Launch: 'launch',
     EDL: 'edl',
-    BURN: 'burn',
+    Burn: 'burn',
 })
 
 // NOTE: other components aren't yet used
@@ -32,10 +32,10 @@ const FlightSceneDisplay = defineComponent({
 
 const _launchLocation = function (updateData) {
     if( updateData.soi_name == "Kerbin" ) {
-        return "KSC // Kerbin";
+        return "Kerbal Space Center // Kerbin";
     }
     if( updateData.soi_name == "Rhode" ) {
-        return "KSC // Rhode";
+        return "Kerbal Space Center // Rhode";
     }
     if( updateData.soi_name == "Lua" ) {
         return "Reclaimed Spaceport // Lua";
@@ -96,7 +96,7 @@ function mountApp() {
                     return;
                 }
                 curStepLI.classList.remove("blinking");
-            },
+            }
         },
         mounted() {
             setInterval(this.update, refreshIntervalMs);
