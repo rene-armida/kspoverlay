@@ -10,3 +10,4 @@ request_log = request.log
 
 # application logic logging
 app_log = app.log
+app_log_level = "WARNING"

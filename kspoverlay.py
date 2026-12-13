@@ -52,6 +52,7 @@ def _apply_conf(flask_app):
     if not conf_path:
         conf = {
             'db_file': ':memory:',
+            'app_log_level': 'warning',
             'request_log': ':temp:',
             'app_log': ':temp:',
             'SECRET_KEY': str(uuid4()),
@@ -91,7 +92,7 @@ def format_log(record):
     return fmt
 
 # TODO: add log rotation to request log; maybe zip up older logs
-logger.add(get_app_log(), format=format_log)
+logger.add(get_app_log(), format=format_log, level=app.config['app_log_level'])
 
 # avoid db concurrency errors
 # see https://www.iditect.com/faq/python/using-sqlalchemy-session-from-flask-raises-quotsqlite-objects-created-in-a-thread-can-only-be-used-in-that-same-threadquot.html
