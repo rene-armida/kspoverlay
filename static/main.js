@@ -51,7 +51,7 @@ const _relStep = function (updateData, relIdx) {
 }
 
 function mountApp() {
-    const refreshIntervalMs = 1000;
+    const refreshIntervalMs = 350;
 
     createApp({
         data() {

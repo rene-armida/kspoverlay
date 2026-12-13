@@ -74,7 +74,7 @@
               </tr>
               <tr>
                 <th>Acceleration</th>
-                <td>{{ updateData.acceleration }} m/s</td>
+                <td>{{ updateData.acceleration || 0}} m/s</td>
               </tr>
               <tr>
                 <th>Total thrust</th>
@@ -104,9 +104,9 @@
                 </li>
               </ol>
               <div id="propellants">
-                <div class="propellant-bar" :id="`propellant-${propellant.name}`" v-for="propellant in updateData.propellants.slice().reverse()">
-                  <p class="propellantName">{{propellant.name}}</p>
-                  <div class="propellant-bar-outline">
+                <div class="propellant-bar" :id="`propellant-${propellant.name}`" v-for="propellant in updateData.propellants">
+                  <p class="propellant-name">{{propellant.name}}</p>
+                  <div class="propellant-bar-outline"> <!-- :style="{ height: (85*updateData.engines.length) + 'px' }"> -->
                     <div :class="`propellant-bar-fill prop-color-${propellant.name}`" :style="{ height: propellant.fill + '%' }"></div>
                   </div>
                   <p class="propellant-mass">{{propellant.mass_short}}t</p>

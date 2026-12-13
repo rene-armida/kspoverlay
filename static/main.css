@@ -119,7 +119,6 @@ body {
 	position: absolute;
 	left: 120px;
 	top: -20px;
-	height: 800px;
 	width: 340px;
 	border-radius: 20px;
 	border: 6px solid var(--overlay-bg-color);
@@ -287,13 +286,20 @@ body {
 	text-align: left;
 }
 
+#engine-container {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
 #engines {
-	float: left;
+  display: flex;
+  flex-direction: column;
 	list-style-type: none;
 	padding-left: 0;
-	max-width: 130px;
 	max-height: 668px;
 	overflow-y: hidden;
+	margin-bottom: 0;
 }
 
 #engines li {
@@ -309,7 +315,7 @@ body {
 }
 
 #propellants {
-	float: right;
+	display: flex;
 }
 
 .prop-color-Ox {
@@ -342,7 +348,25 @@ body {
 .propellant-bar {
   padding: 0 6px;
   width: 40px;
-  float: right;
+  display: flex;
+  flex-direction: column;
+}
+
+.propellant-bar-outline {
+  width: 10px;
+  height: 85px;
+  border: 2px solid whitesmoke;
+  position: relative;
+  margin: 0 13px;
+  flex: 1;
+  min-height: 80px;
+}
+
+.propellant-bar-fill {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
 }
 
 .propellant-bar * {
@@ -350,16 +374,18 @@ body {
 }
 
 .propellant-mass {
-	margin-top: 5px;
+	margin-top: 40px;
+	margin-bottom: 0;
 }
 
-.propellant-bar:nth-child(odd) .propellant-mass {
-    margin-top: 30px;
+.propellant-bar:nth-child(odd) .propellant-mass{
+	margin-bottom: 30px;
+	margin-top: 10px;
 }
 
 #thrust-breakdown {
   width: 100%;
-/*  border: 2px solid #333333;*/
+	border: 2px solid #f1c1c1;
   height: 8px;
   margin-top: 5px;
   position: relative;
@@ -378,6 +404,7 @@ body {
     border-radius: 5px;
     margin-right: 5px;
     font-size: 80%;
+    line-height: 130%;
 }
 
 .seq-0 {
@@ -396,19 +423,4 @@ body {
 
 .seq-3 {
 	background-color: #1d491d;
-}
-
-.propellant-bar-outline {
-  width: 10px;
-  height: 300px;
-  border: 2px solid whitesmoke;
-  position: relative;
-  margin: 0 13px;
-}
-
-.propellant-bar-fill {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
 }

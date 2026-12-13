@@ -884,8 +884,13 @@ class Update(Model):
         self.last_stage_num = row_obj.get('last_stage_num')
         self.dv_last_stage = float_or_none(row_obj.get('dv_last_stage'))
         self.total_mass = float_or_none(row_obj.get('total_mass'))
-        self.total_thrust = float_or_none(row_obj.get('total_thrust'))
+        # accel and total_thrust don't always agree;
+        # when throttled down, accel is accurate
         self.acceleration = float_or_none(row_obj.get('acceleration'))
+        if not self.acceleration:
+            self.total_thrust = 0
+        else:
+            self.total_thrust = float_or_none(row_obj.get('total_thrust'))
         self.pitch = float_or_none(row_obj.get('pitch'))
         self.roll = float_or_none(row_obj.get('roll'))
         self.heading = float_or_none(row_obj.get('heading'))
@@ -1017,6 +1022,7 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
             annotated['propellants'] = [
                 PROPELLANT_CODES[prop_name] for prop_name 
                 in engine['propellants']]
+
             if self.total_thrust > 0:
                 annotated['thrust_fill'] = trunc(
                     round_half_down(
