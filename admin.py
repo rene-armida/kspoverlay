@@ -278,6 +278,20 @@ def assign_mission_step(mission_uuid, step, _safe=True):
     _print_mission(1, m)
 
 @help_map.include
+def assign_vessel_progress(progress):
+    # validate arg, allow exceptions to propagate
+    VesselMachine().current_state_value = progress
+    
+    u = Update.get_latest()
+    vl = u.get_VesselLog()
+    VesselLog.insert(
+        vl.vessel_id,
+        vl.in_game_time + 0.01,
+        progress,
+        vl.vessel_name,
+        vl.mission_uuid)
+
+@help_map.include
 def create_tables():
     for modeltype in [
             Matcher,
