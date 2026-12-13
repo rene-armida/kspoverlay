@@ -37,9 +37,28 @@ def extract_log_timestamp(line):
     # prefer the irl_time field
     # return datetime.fromisoformat(line[1, line.index(']', 10, 20)])
 
+def parse_slice(sl):
+    if sl == '':
+        return None
+    if not sl.isdigit():
+        raise ValueError('must be int')
+    return int(sl)
+
 class FrameMaker:
-    def __init__(self, log_file, ts):
+    def __init__(self, log_file, ts, slice=None):
         self.ts = ts
+        self.start_slice = self.end_slice = None
+        if slice:
+            if ':' in slice:
+                start, end = slice.split(':')
+                self.start_slice = parse_slice(start)
+                self.end_slice = parse_slice(end)
+                if all((self.start_slice, self.end_slice)) and self.end_slice < self.start_slice:
+                    raise ValueError('reverse iteration not supported')
+            elif slice.isdigit():
+                self.start_slice = self.end_slice = parse_slice(slice)
+            else:
+                raise ValueError('invalid slice value: ' + slice)
 
         # determine length of playback
         start_line = log_file.readline()
@@ -62,16 +81,40 @@ class FrameMaker:
         self.log_file = log_file
         
     def __iter__(self):
+        self.frame_num = 0
         self.log_file.seek(0) # rewind
         self.time = self.start_time - timedelta(seconds=1)
         return self
 
+    def slicer(self, frame_num):
+        '''
+        false to skip, true to emit
+        '''
+        if self.start_slice and self.start_slice > frame_num:
+            return False
+        if self.end_slice and self.end_slice < frame_num:
+            return False
+        return True
+
     def __next__(self):
         if self.time >= self.end_time:
             raise StopIteration
-        line = self.log_file.readline()
-        frame_data = get_log_json(line)
-        frame_time = extract_log_timestamp(frame_data)
+
+        while True:
+            # skip ahead until the slicer is satisfied
+            line = self.log_file.readline()
+            frame_data = get_log_json(line)
+            frame_time = extract_log_timestamp(frame_data)
+            self.frame_num += 1
+            if frame_time >= self.end_time:
+                raise StopIteration
+            if self.slicer(self.frame_num - 1):
+                # we're inside the requested slice, stop ffwd
+                break
+            else:
+                # negate the sleep
+                self.time = frame_time
+
         # print("sleep: ", (frame_time - self.time).seconds / self.ts)
         sleep((frame_time - self.time).seconds / self.ts)
 
@@ -90,13 +133,15 @@ def print_frame(frame):
     json.dump(frame, sys.stdout, indent=2)
     print('')
 
-def send_frame(endpoint, invoke_pdb, frame):
+def send_frame(endpoint, debug_response, frame):
     '''
     send the info in the frame to the backend
     '''
     response = requests.post(endpoint, json=frame)
     if not response.ok:
         print(f'\nERROR HTTP {response.status_code}: {response.text}', file=sys.stderr)
+        if debug_response:
+            import pdb; pdb.set_trace()
 
 def main(): 
     argp = argparse.ArgumentParser(
@@ -104,15 +149,16 @@ def main():
 
     argp.add_argument("request_log", type=argparse.FileType(), help="request log containing messages to be replayed")
     argp.add_argument("--timescale", "-ts", type=float, default=1, help="positive is faster, e.g. 2 == double speed; 0.5 == half speed")
+    argp.add_argument("--slice", "-s", help="replay a sub-selection using Python slice syntax")
     argp.add_argument("--dry-run", action="store_true", help="print instead of sending")
     argp.add_argument("--endpoint", "-e", default="http://localhost:8000", help="HTTP endpoint for backend server")
-    argp.add_argument("--pdb", action="store_true", help="interrupt playback and invoke PDB most-mortem upon non-2xx response")
+    argp.add_argument("--debug-response", action="store_true", help="interrupt playback and invoke PDB most-mortem upon non-2xx response")
 
     args = argp.parse_args()
-    send_fn = print_frame if args.dry_run else partial(send_frame, args.endpoint, args.pdb)
+    send_fn = print_frame if args.dry_run else partial(send_frame, args.endpoint, args.debug_response)
     
     with args.request_log:
-        frame_maker = FrameMaker(args.request_log, args.timescale)
+        frame_maker = FrameMaker(args.request_log, args.timescale, args.slice)
         if not args.dry_run:
             frame_maker = tqdm(frame_maker)
         for frame in frame_maker:
