@@ -51,6 +51,8 @@ const _relStep = function (updateData, relIdx) {
 }
 
 function mountApp() {
+    // setting under 1000ms requires a new implementation
+    // rate is capped at 1/s for background tabs, not sure what applies in OBS
     const refreshIntervalMs = 350;
 
     createApp({
@@ -73,10 +75,26 @@ function mountApp() {
                     console.log('Error! Could not reach the backend');
                     return;
                 }
+                // annotations for engines and propellants
                 let cumEngineLeft = 0;
                 for (var engine of this.updateData.engines) {
                     engine.thrust_fill_left = cumEngineLeft;
                     cumEngineLeft += engine.thrust_fill;
+                }
+                for (var propellant of this.updateData.propellants) {
+                    if(propellant.capacity) {
+                        propellant.fill = Math.round((propellant.amount / propellant.capacity) * 100);
+                    } else {
+                        propellant.fill = 0;
+                    }
+                    if(propellant.density > 0) {
+                        let amount_mass = propellant.amount * propellant.density;
+                        let amount_mass_short = Math.round(amount_mass * 10) / 10;
+                        propellant.display_amount = amount_mass_short + 't';
+                        // propellant.capacity_mass = propellant.capacity * propellant.density;
+                    } else {
+                        propellant.display_amount = propellant.fill + '%';
+                    }
                 }
                 this.launchLocation = _launchLocation(this.updateData);
                 this.prevStep = _relStep(this.updateData, -1);

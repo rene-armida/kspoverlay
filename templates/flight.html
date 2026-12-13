@@ -109,7 +109,7 @@
                   <div class="propellant-bar-outline"> <!-- :style="{ height: (85*updateData.engines.length) + 'px' }"> -->
                     <div :class="`propellant-bar-fill prop-color-${propellant.name}`" :style="{ height: propellant.fill + '%' }"></div>
                   </div>
-                  <p class="propellant-mass">{{propellant.mass_short}}t</p>
+                  <p class="propellant-mass">{{propellant.display_amount}}</p>
                 </div>
               </div>
             </div>

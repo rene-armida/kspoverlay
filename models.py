@@ -39,6 +39,7 @@ PROPELLANT_CODES = {
     'ElectricCharge': 'EC',
     'XenonGas': 'Xe',
 }
+PROPELLANT_NAMES = {v:k for k, v in PROPELLANT_CODES.items()}
 
 PROPELLANT_SORT = {
     # try to put earliest-consumed propellants first
@@ -1019,9 +1020,12 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
                 ename = ename[:ename.index('"', ename.index('"')+1)+1]
             
             annotated['name'] = ename
+            # sort propellants
             annotated['propellants'] = [
-                PROPELLANT_CODES[prop_name] for prop_name 
-                in engine['propellants']]
+                PROPELLANT_CODES[prop_name]
+                for prop_name in sorted(
+                    annotated['propellants'],
+                    key=lambda x: PROPELLANT_SORT[x])]
 
             if self.total_thrust > 0:
                 annotated['thrust_fill'] = trunc(
@@ -1043,16 +1047,7 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
 
             pname = PROPELLANT_CODES[propellant["name"]]
             annotated['name'] = pname
-
-            if annotated['capacity']:
-                annotated['fill'] = trunc(
-                    round_half_down(annotated['mass'] / annotated['capacity'], decimals=3) * 10**2)
-            else:
-                annotated['fill'] = 0
-
-
-            annotated['mass_short'] = round_half_down(annotated['mass'], decimals=1)
-
+            
             retval.append(annotated)
         return retval
 
