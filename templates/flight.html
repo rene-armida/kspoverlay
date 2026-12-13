@@ -69,6 +69,10 @@
           <div id="burn">
             <table class="readouts">
               <tr>
+                <th>Total mass</th>
+                <td>{{updateData.total_mass}}t</td>
+              </tr>
+              <tr>
                 <th>Acceleration</th>
                 <td>{{ updateData.acceleration }} m/s</td>
               </tr>
@@ -76,26 +80,27 @@
                 <th>Total thrust</th>
                 <td>{{updateData.total_thrust }} kN</td>
               </tr>
-              <tr>
-                <th>Total mass</th>
-                <td>{{updateData.total_mass}}t</td>
-              </tr>
             </table>
-            <div id="thrustBreakdown">
+            <div id="thrust-breakdown" v-if="updateData.engines.length > 1">
               <!-- horizontal divider with color-coded sections in
                 proportion to thrust by engine group -->
+              <div class="thrust-fill" :class="`seq-${idx}`" v-for="(engine, idx) in updateData.engines" :style="{ width: engine.thrust_fill + '%', left: engine.thrust_fill_left + '%' }">
+              </div>
             </div>
             <div id="engine-container">
               <ol id="engines">
-                <li v-for="engine in updateData.engines">
-                  <div :class="`propellant-pill prop-color-${eprop}`" v-for="eprop in engine.propellants">
-                    {{eprop}}
+                <li v-for="(engine, idx) in updateData.engines">
+                  <div v-if="updateData.engines.length > 1" class="thrust-pill" :class="`seq-${idx}`">
+                    {{idx + 1}}
                   </div>
                   <p>
                     {{engine.name}} x{{engine.qtyActive}}
                   </p>
-                  <p>{{engine.thrust}} kN</p>
+                  <p>{{engine.thrust * engine.qtyActive}} kN</p>
                   <p>{{engine.isp}} sec</p>
+                  <p><span :class="`propellant-pill prop-color-${eprop}`" v-for="eprop in engine.propellants">
+                    {{eprop}}
+                  </span></p>
                 </li>
               </ol>
               <div id="propellants">
@@ -104,7 +109,7 @@
                   <div class="propellant-bar-outline">
                     <div :class="`propellant-bar-fill prop-color-${propellant.name}`" :style="{ height: propellant.fill + '%' }"></div>
                   </div>
-                  <p class="propellantMass">{{propellant.mass_short}}t</p>
+                  <p class="propellant-mass">{{propellant.mass_short}}t</p>
                 </div>
               </div>
             </div>

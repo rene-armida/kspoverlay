@@ -71,6 +71,12 @@ function mountApp() {
                     this.updateData = (await resp.json());
                 } catch (error) {
                     console.log('Error! Could not reach the backend');
+                    return;
+                }
+                let cumEngineLeft = 0;
+                for (var engine of this.updateData.engines) {
+                    engine.thrust_fill_left = cumEngineLeft;
+                    cumEngineLeft += engine.thrust_fill;
                 }
                 this.launchLocation = _launchLocation(this.updateData);
                 this.prevStep = _relStep(this.updateData, -1);

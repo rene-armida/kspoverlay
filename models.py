@@ -36,6 +36,8 @@ PROPELLANT_CODES = {
     'LiquidFuel': 'LF',
     'Oxidizer': 'Ox',
     'SolidFuel': 'SF',
+    'ElectricCharge': 'EC',
+    'XenonGas': 'Xe',
 }
 
 PROPELLANT_SORT = {
@@ -43,6 +45,8 @@ PROPELLANT_SORT = {
     'SolidFuel': 1,
     'LiquidFuel': 5,
     'Oxidizer': 10,
+    'XenonGas': 12,
+    'ElectricCharge': 20,
 }
 
 # see https://realpython.com/python-rounding/#rounding-half-down
@@ -1000,18 +1004,26 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
         annotated engines info
         '''
         retval = []
+
         # sort by thrust
-        for engine in sorted(self.engines, key=lambda x: x["thrust"], reverse=True):
+        for engine in sorted(self.engines, key=lambda x: x["thrust"] * x["qtyActive"], reverse=True):
+            annotated = deepcopy(engine)
             ename = engine["name"]
             if '"' in ename:
                 # cutoff everything after second quotes
                 ename = ename[:ename.index('"', ename.index('"')+1)+1]
-            retval.append(deepcopy(engine))
-            retval[-1]['name'] = ename
-
-            retval[-1]['propellants'] = [
+            
+            annotated['name'] = ename
+            annotated['propellants'] = [
                 PROPELLANT_CODES[prop_name] for prop_name 
-                in retval[-1]['propellants']]
+                in engine['propellants']]
+            if self.total_thrust > 0:
+                annotated['thrust_fill'] = trunc(
+                    round_half_down(
+                        (engine["thrust"] * engine["qtyActive"]) / self.total_thrust, decimals=3) * 10**2)
+            else:
+                annotated['thrust_fill'] = 0
+            retval.append(annotated)
         return retval
 
     def _propellants_display(self):
@@ -1027,7 +1039,8 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
             annotated['name'] = pname
 
             if annotated['capacity']:
-                annotated['fill'] = trunc(round_half_down(annotated['mass'] / annotated['capacity'], decimals=3) * 10**2)
+                annotated['fill'] = trunc(
+                    round_half_down(annotated['mass'] / annotated['capacity'], decimals=3) * 10**2)
             else:
                 annotated['fill'] = 0
 
