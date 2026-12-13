@@ -1026,7 +1026,11 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
             pname = PROPELLANT_CODES[propellant["name"]]
             annotated['name'] = pname
 
-            annotated['fill'] = trunc(round_half_down(annotated['mass'] / annotated['capacity'], decimals=3) * 10**2)
+            if annotated['capacity']:
+                annotated['fill'] = trunc(round_half_down(annotated['mass'] / annotated['capacity'], decimals=3) * 10**2)
+            else:
+                annotated['fill'] = 0
+
 
             annotated['mass_short'] = round_half_down(annotated['mass'], decimals=1)
 
