@@ -54,6 +54,7 @@ body {
 	color: white;
 	background-color: transparent; /* var(--fieldlo); to identify transparent spots, turn off */
 	margin: 0;
+	overflow: hidden;
 }
 
 #main {
@@ -99,7 +100,7 @@ body {
 } */
 
 #prelaunchDisplay {
-	right: 2px;
+	right: -5px;
 	top: 400px;
 	position: absolute;
 }
