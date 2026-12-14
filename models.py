@@ -881,7 +881,7 @@ class Update(Model):
         self.soi_name = string_or_none(row_obj.get('soi_name'))
         self.vessel_id = string_or_none(row_obj.get('vessel_id'))
         self.vessel_name = string_or_none(row_obj.get('vessel_name'))
-        self.situation = Situation(row_obj.get('situation'))
+        self.situation = Situation(row_obj['situation']) if row_obj.get('situation') else None
         self.last_stage_num = row_obj.get('last_stage_num')
         self.dv_last_stage = float_or_none(row_obj.get('dv_last_stage'))
         self.total_mass = float_or_none(row_obj.get('total_mass'))
@@ -905,8 +905,8 @@ class Update(Model):
         self.node_duration = float_or_none(row_obj.get('node_duration'))
         self.node_time = KTimeStamp_or_none(row_obj.get('node_time'))
         self.node_magnitude = float_or_none(row_obj.get('node_magnitude'))
-        self.propellants = json_obj_or_none(row_obj['propellants'])
-        self.engines = json_obj_or_none(row_obj['engines'])
+        self.propellants = json_obj_or_none(row_obj.get('propellants'))
+        self.engines = json_obj_or_none(row_obj.get('engines'))
 
     @classmethod
     def get_example_row(cls):
@@ -938,10 +938,8 @@ class Update(Model):
             'node_duration': 1.0,
             'node_time': 1.0,
             'node_magnitude': 1.0,
-            'propellants': '{"propellants": [{"name": "LiquidFuel", "mass": 0.027, "capacity": 3.6}, {"name": "Oxidizer"\
-, "mass": 0.033, "capacity": 4.4}], "engines": [{"name": "RE-L10 \"Poodle\" Liquid Fuel Engine", "thr\
-ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "Oxidizer"]}]}',
-            "engines": '[{"name": "RE-L10 \"Poodle\" Liquid Fuel Engine", "thrust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "Oxidizer"]}]',
+            'propellants': '{"a": "json-string"}',
+            "engines": '{"a": "json-string"}',
         } | super().get_example_row()
 
     def __lt__(self, other):
@@ -999,6 +997,7 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
         add some fields to help the front-end
         '''
         return super().as_json_dict() | {
+            'irl_time': self.irl_time.timestamp(),
             'propellants': self.propellants,
             'engines': self._engines_display(),
             'propellants': self._propellants_display(),
@@ -1009,6 +1008,8 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
         '''
         annotated engines info
         '''
+        if not self.engines:
+            return []
         retval = []
 
         # sort by thrust
@@ -1040,6 +1041,9 @@ ust": 250, "isp": 350, "qty": 1, "qtyActive": 1, "propellants": ["LiquidFuel", "
         '''
         annotated propellant info
         '''
+        if not self.propellants:
+            return []
+
         retval = []
         # try to put earliest-consumed propellants first
         for propellant in sorted(self.propellants, key=lambda x: PROPELLANT_SORT[x["name"]]):

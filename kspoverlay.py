@@ -52,7 +52,7 @@ def _apply_conf(flask_app):
     if not conf_path:
         conf = {
             'db_file': ':memory:',
-            'app_log_level': 'warning',
+            'app_log_level': 'WARNING',
             'request_log': ':temp:',
             'app_log': ':temp:',
             'SECRET_KEY': str(uuid4()),
