@@ -54,6 +54,9 @@ function mountApp() {
     // setting under 1000ms requires a new implementation
     // rate is capped at 1/s for background tabs, not sure what applies in OBS
     const refreshIntervalMs = 350;
+    const updateAgeThreshold = 2000;
+    let params = new URLSearchParams(document.location.search);
+    const allowStaleUpdates = parseInt(params.get("stale") || "0");
 
     createApp({
         data() {
@@ -75,6 +78,18 @@ function mountApp() {
                     console.log('Error! Could not reach the backend');
                     return;
                 }
+                // annotations for 'display' - make sure we're seeing recent data
+                // see https://stackoverflow.com/questions/9756120/how-do-i-get-a-utc-timestamp-in-javascript
+                if( !allowStaleUpdates ) {
+                    let now = Math.floor((new Date()).getTime() / 1000);
+                    let updateAge = now - this.updateData.irl_time;
+                    if (updateAge > updateAgeThreshold) {
+                        console.log('WARNING: old data received, age: ' + updateAge);
+                        this.updateData.display = 'standby';
+                        return;
+                    }
+                }
+
                 // annotations for engines and propellants
                 let cumEngineLeft = 0;
                 for (var engine of this.updateData.engines) {

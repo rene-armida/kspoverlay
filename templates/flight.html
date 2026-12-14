@@ -20,7 +20,7 @@
 
         <!-- "standby" display mode -->
         <div id="standbyDisplay" v-if="updateData.display == 'standby'">
-          <p class="top overlaybox">receiving...</p>
+          <p class="top overlaybox">reconnecting...</p>
         </div>
 
         <!-- "prelaunch" display mode -->
@@ -149,6 +149,9 @@
         // mainDiv.style.transform = scale;
       }
       mainDiv.setAttribute("style", newAttrCss);
+
+      // todo: add a filter for age of the last update;
+      // if it's older than x, then disregard it, show standby display
     </script>
   {% endraw %}
 {% endblock %}
